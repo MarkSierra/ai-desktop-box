@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 This project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-28
+
+### Changed
+
+- Much shorter output; the full output goes to `~/.local/state/ai-desktop-box/last.log`, and `--verbose` shows it directly
+- The menu entry now has the same file name as in Anthropic's package (`com.anthropic.Claude.desktop`), so that desktops can match the window to it. The old entry is removed; if you pinned Claude to your taskbar, you may have to pin it again
+
 ## [1.1.0] - 2026-12-28
 
 ### Added

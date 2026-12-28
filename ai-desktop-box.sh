@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-VERSION="1.1.0"
+VERSION="1.1.1"
 
 # --------------------------------------------------------------------------
 # Settings (override with environment variables or ~/.config/ai-desktop-box.conf)
@@ -56,10 +56,17 @@ EXTRA_PACKAGES="libsecret-1-0 libasound2t64 libayatana-appindicator3-1 bubblewra
 # Files created on the host
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons"
-DESKTOP_FILE="$APPS_DIR/$CONTAINER.desktop"
+# Named like the file in Anthropic's package once installed (1.1.0 and older used
+# the container name)
+DESKTOP_FILE="${AI_DESKTOP_BOX_DESKTOP_FILE:-$APPS_DIR/$CONTAINER.desktop}"
 BIN_FILE="$HOME/.local/bin/ai-desktop-box"
 
+# Full output of the last install, update, rollback or cowork
+LOG_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/ai-desktop-box/last.log"
+
 ASSUME_YES=0
+# Exported, so that it survives the restart after a script update
+export AI_DESKTOP_BOX_VERBOSE="${AI_DESKTOP_BOX_VERBOSE:-0}"
 
 # --------------------------------------------------------------------------
 # Helpers
@@ -88,6 +95,7 @@ save_config() {
     printf 'AI_DESKTOP_BOX_CONTAINER=%q\n' "$CONTAINER"
     printf 'AI_DESKTOP_BOX_RELEASE=%q\n' "$UBUNTU_RELEASE"
     printf 'AI_DESKTOP_BOX_APPLIED_VERSION=%q\n' "$APPLIED_VERSION"
+    printf 'AI_DESKTOP_BOX_DESKTOP_FILE=%q\n' "$DESKTOP_FILE"
     printf 'AI_DESKTOP_BOX_COWORK_KVM_GROUP=%q\n' "$COWORK_KVM_GROUP"
     printf 'AI_DESKTOP_BOX_COWORK_VSOCK=%q\n' "$COWORK_VSOCK"
   } > "$CONFIG_FILE"
@@ -101,6 +109,32 @@ container_exists() {
 in_box() {
   local script="$1"; shift
   toolbox run -c "$CONTAINER" bash -c "set -euo pipefail; $script" ai-desktop-box "$@"
+}
+
+start_log() {
+  mkdir -p "$(dirname "$LOG_FILE")"
+  printf 'ai-desktop-box %s: %s, %s\n' "$VERSION" "$1" "$(date)" > "$LOG_FILE"
+}
+
+# Like in_box, but writes the output to the log and only shows lines marked with
+# "@@ ". With --verbose everything is shown. Stops the script on failure.
+in_box_logged() {
+  local line
+  if ! in_box "$@" 2>&1 | while IFS= read -r line; do
+      printf '%s\n' "$line" >> "$LOG_FILE"
+      if [[ $line == "@@ "* ]]; then
+        info "${line#@@ }"
+      elif [[ $AI_DESKTOP_BOX_VERBOSE -eq 1 ]]; then
+        printf '%s\n' "$line"
+      fi
+    done
+  then
+    if [[ $AI_DESKTOP_BOX_VERBOSE -ne 1 ]]; then
+      echo "Last lines of the output:" >&2
+      tail -n 15 "$LOG_FILE" | sed 's/^@@ //; s/^/  | /' >&2
+    fi
+    die "Something went wrong in the container. Full log: $LOG_FILE"
+  fi
 }
 
 preflight() {
@@ -132,50 +166,51 @@ require_container() {
 read -r -d '' BOX_PROVISION <<'EOS' || true
 APT="sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q"
 
-echo "    Updating container packages..."
+echo "@@ Updating container packages..."
 $APT update
 $APT upgrade
 $APT install curl gnupg ca-certificates
 
-echo "    Downloading and verifying Anthropic's signing key..."
+echo "@@ Downloading and verifying Anthropic's signing key..."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL "$1" -o "$tmp/key.asc"
 fpr=$(GNUPGHOME="$tmp" gpg --batch --quiet --show-keys --with-colons "$tmp/key.asc" \
       | awk -F: '$1=="fpr" {print $10; exit}')
 if [ "$fpr" != "$3" ]; then
-  echo "    Key fingerprint mismatch!" >&2
-  echo "    expected: $3" >&2
-  echo "    got:      ${fpr:-<none>}" >&2
+  echo "@@ Key fingerprint mismatch!"
+  echo "@@ expected: $3"
+  echo "@@ got:      ${fpr:-<none>}"
   exit 1
 fi
-echo "    Fingerprint OK: $fpr"
+echo "@@ Fingerprint OK: $fpr"
 sudo install -m 0644 "$tmp/key.asc" /usr/share/keyrings/claude-desktop-archive-keyring.asc
 
-echo "    Adding Anthropic's APT repository..."
+echo "@@ Adding Anthropic's APT repository..."
 echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] $2 stable main" \
   | sudo tee /etc/apt/sources.list.d/claude-desktop.list >/dev/null
 
-echo "    Installing claude-desktop..."
+echo "@@ Installing Claude Desktop (this can take a few minutes)..."
 $APT update
 # Skip recommends: QEMU (Cowork only) and gnome-keyring (conflicts with KWallet)
 # After a rollback the app is held at the chosen version, so leave it alone
 if apt-mark showhold | grep -qx claude-desktop; then
-  echo "    claude-desktop is held at its current version (see: rollback --undo)"
+  echo "@@ claude-desktop is held at its current version (see: rollback --undo)"
 else
   $APT install --no-install-recommends claude-desktop
 fi
 $APT install $4
 
-echo "    Routing links to the host's default browser..."
+echo "@@ Routing links to the host's default browser..."
 for f in xdg-open xdg-email; do
   p=$(dpkg -L flatpak-xdg-utils | grep "/$f\$" | head -n1 || true)
   if [ -n "$p" ]; then
     sudo ln -sf "$p" "/usr/local/bin/$f"
   else
-    echo "    Could not find $f in flatpak-xdg-utils; links may not open." >&2
+    echo "@@ Could not find $f in flatpak-xdg-utils; links may not open."
   fi
 done
+echo "@@ Claude Desktop $(dpkg-query -W -f='${Version}' claude-desktop) is installed"
 EOS
 
 # Simulates what BOX_PROVISION and BOX_CLEANUP would do and prints one line per
@@ -237,14 +272,18 @@ EOS
 # --------------------------------------------------------------------------
 # Host side: menu entry and icons
 # --------------------------------------------------------------------------
+# True if menu entry $1 starts the app in this container
+is_our_entry() {
+  grep -F "Exec=toolbox run -c $CONTAINER " "$1" >/dev/null
+}
+
 install_desktop_entry() {
-  step "Creating the application menu entry"
+  step "Refreshing the application menu entry"
   mkdir -p "$APPS_DIR" "$ICONS_DIR"
 
   local src
   src=$(in_box 'dpkg -L claude-desktop | grep -E "^/usr/share/applications/.*\.desktop$" | head -n1' | tr -d '\r')
   [[ -n $src ]] || die "Could not find the app's .desktop file inside the container."
-  info "Found $src"
 
   local tmp
   tmp=$(mktemp)
@@ -268,14 +307,27 @@ install_desktop_entry() {
       "$icon" "$ICONS_DIR"
   fi
 
-  install -m 0644 "$tmp" "$DESKTOP_FILE"
+  # Use the package's own file name, so that desktops can match windows to the
+  # entry. Keep the container name if another installation already uses that file.
+  local old="$DESKTOP_FILE" new
+  new="$APPS_DIR/$(basename "$src")"
+  if [[ -e $new ]] && ! is_our_entry "$new"; then
+    warn "$new belongs to another installation, using a different name."
+    new="$APPS_DIR/$CONTAINER.desktop"
+  fi
+  install -m 0644 "$tmp" "$new"
+  if [[ $old != "$new" && -f $old ]] && is_our_entry "$old"; then
+    rm -f "$old"
+  fi
+  DESKTOP_FILE="$new"
+  save_config
   rm -f "$tmp"
   command -v update-desktop-database >/dev/null && update-desktop-database "$APPS_DIR" 2>/dev/null || true
   info "Menu entry: $DESKTOP_FILE"
 }
 
 remove_desktop_entry() {
-  if [[ -f $DESKTOP_FILE ]]; then
+  if [[ -f $DESKTOP_FILE ]] && is_our_entry "$DESKTOP_FILE"; then
     local icon
     icon=$(sed -n 's/^Icon=//p' "$DESKTOP_FILE" | head -n1)
     if [[ $icon == /* ]]; then
@@ -320,7 +372,8 @@ cmd_install() {
   fi
 
   step "Installing the app inside the container"
-  in_box "$BOX_PROVISION" "$KEY_URL" "$REPO_URL" "$KEY_FINGERPRINT" "$EXTRA_PACKAGES"
+  start_log install
+  in_box_logged "$BOX_PROVISION" "$KEY_URL" "$REPO_URL" "$KEY_FINGERPRINT" "$EXTRA_PACKAGES"
 
   install_desktop_entry
   install_helpers
@@ -353,8 +406,9 @@ cmd_update() {
     fi
   fi
   step "Updating '$CONTAINER'"
-  in_box "$BOX_PROVISION" "$KEY_URL" "$REPO_URL" "$KEY_FINGERPRINT" "$EXTRA_PACKAGES"
-  in_box "$BOX_CLEANUP"
+  start_log update
+  in_box_logged "$BOX_PROVISION" "$KEY_URL" "$REPO_URL" "$KEY_FINGERPRINT" "$EXTRA_PACKAGES"
+  in_box_logged "$BOX_CLEANUP"
   install_desktop_entry
   APPLIED_VERSION="$VERSION"
   save_config
@@ -581,7 +635,8 @@ cmd_rollback() {
   confirm "Continue?" || { echo "Aborted."; return 0; }
 
   step "Installing Claude Desktop $target"
-  in_box "$BOX_ROLLBACK" "$target"
+  start_log rollback
+  in_box_logged "$BOX_ROLLBACK" "$target"
   install_desktop_entry
   step "Done. Restart Claude (Quit from the tray icon) to use version $target."
 }
@@ -627,7 +682,8 @@ cmd_uninstall() {
   if [[ $COWORK_KVM_GROUP -eq 1 || $COWORK_VSOCK -eq 1 ]]; then
     undo_cowork
   fi
-  rm -f "$CONFIG_FILE"
+  rm -f "$CONFIG_FILE" "$LOG_FILE"
+  rmdir "$(dirname "$LOG_FILE")" 2>/dev/null || true
   [[ $purge -eq 1 ]] && rm -rf "$HOME/.config/Claude" && info "Removed ~/.config/Claude"
   rm -f "$BIN_FILE"
   step "Done"
@@ -657,7 +713,8 @@ cmd_cowork() {
   confirm "Continue?" || { echo "Aborted."; exit 0; }
 
   step "Installing QEMU in the container"
-  in_box 'sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q install qemu-system-x86 ovmf virtiofsd'
+  start_log cowork
+  in_box_logged 'sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q install qemu-system-x86 ovmf virtiofsd'
 
   if [[ $need_kvm -eq 1 || $need_vsock -eq 1 ]]; then
     step "Configuring the host (needs sudo)"
@@ -731,6 +788,7 @@ Commands:
 
 Options:
   -y, --yes          Don't ask for confirmation
+  --verbose          Show the full output (it is always in the log file)
 
 Environment:
   AI_DESKTOP_BOX_CONTAINER   Container name   (default: ai-desktop-box)
@@ -748,6 +806,7 @@ main() {
   for a in "$@"; do
     case "$a" in
       -y|--yes) ASSUME_YES=1 ;;
+      --verbose) AI_DESKTOP_BOX_VERBOSE=1 ;;
       *) args+=("$a") ;;
     esac
   done

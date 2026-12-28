@@ -62,7 +62,7 @@ You can save the downloaded script anywhere (for example in `~/Downloads`). The 
 | `ai-desktop-box uninstall --purge` | …and also delete your Claude settings in `~/.config/Claude` |
 | `ai-desktop-box version` | Print the script version |
 
-Add `-y` to skip confirmation prompts.
+Add `-y` to skip confirmation prompts and `--verbose` to see the full output. The full output of the last run is also in `~/.local/state/ai-desktop-box/last.log`.
 
 The app does not update itself on Linux. Run `ai-desktop-box update` from time to time. It first checks what would change. If everything is up to date, it says so and stops. Otherwise it asks:
 
@@ -129,10 +129,11 @@ Cowork runs tasks in a local virtual machine and needs KVM. `ai-desktop-box cowo
 
 On the host, only files in your home folder:
 
-- `~/.local/share/applications/ai-desktop-box.desktop`
+- `~/.local/share/applications/com.anthropic.Claude.desktop` (the name comes from Anthropic's package)
 - the app's icons in `~/.local/share/icons/hicolor/`
 - `~/.local/bin/ai-desktop-box`
 - `~/.config/ai-desktop-box.conf`
+- `~/.local/state/ai-desktop-box/last.log`
 
 The app stores its settings in `~/.config/Claude`, as it would on any Linux system. Everything else lives inside the container. `ai-desktop-box cowork` is the only command that changes system files, and only after asking.
 
