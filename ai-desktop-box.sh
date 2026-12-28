@@ -42,6 +42,10 @@ KEY_URL="https://downloads.claude.ai/claude-desktop/key.asc"
 REPO_URL="https://downloads.claude.ai/claude-desktop/apt/stable"
 KEY_FINGERPRINT="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 
+# Installed next to claude-desktop: sound, tray icon, sandbox and SSH for Claude
+# Code, emoji font, and the portal-based xdg-open. "update" adds missing ones.
+EXTRA_PACKAGES="libasound2t64 libayatana-appindicator3-1 bubblewrap socat openssh-client fonts-noto-color-emoji flatpak-xdg-utils"
+
 # Files created on the host
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons"
@@ -105,7 +109,8 @@ require_container() {
 # Brings the container to the state this script version expects. Safe to run
 # repeatedly: install and update both use it, so packages added in a newer
 # script version are installed by the next update.
-# Runs inside the container. Arguments: $1 key URL, $2 repo URL, $3 fingerprint
+# Runs inside the container. Arguments: $1 key URL, $2 repo URL, $3 fingerprint,
+# $4 extra packages (separated by spaces)
 read -r -d '' BOX_PROVISION <<'EOS' || true
 APT="sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q"
 
@@ -137,9 +142,7 @@ echo "    Installing claude-desktop..."
 $APT update
 # Skip recommends: QEMU (Cowork only) and gnome-keyring (conflicts with KWallet)
 $APT install --no-install-recommends claude-desktop
-# The useful recommends, plus emoji font and portal-based xdg-open
-$APT install libasound2t64 libayatana-appindicator3-1 bubblewrap socat \
-  openssh-client fonts-noto-color-emoji flatpak-xdg-utils
+$APT install $4
 
 echo "    Routing links to the host's default browser..."
 for f in xdg-open xdg-email; do
@@ -150,6 +153,22 @@ for f in xdg-open xdg-email; do
     echo "    Could not find $f in flatpak-xdg-utils; links may not open." >&2
   fi
 done
+EOS
+
+# Simulates what BOX_PROVISION and BOX_CLEANUP would do and prints one line per
+# package. Only refreshes the package lists. Argument: $1 extra packages
+read -r -d '' BOX_PREVIEW <<'EOS' || true
+export LC_ALL=C
+sudo apt-get -q update >/dev/null
+sim=$(apt-get -s upgrade &&
+      apt-get -s --no-install-recommends install claude-desktop &&
+      apt-get -s install curl gnupg ca-certificates $1 &&
+      apt-get -s autoremove)
+printf '%s\n' "$sim" | awk '
+  ($1 != "Inst" && $1 != "Remv") || seen[$1 $2]++ { next }
+  $1 == "Remv" { printf "  - %s %s (removed)\n", $2, substr($3, 2, length($3) - 2); next }
+  $3 ~ /^\[/   { printf "  ~ %s %s -> %s\n", $2, substr($3, 2, length($3) - 2), substr($4, 2); next }
+               { printf "  + %s %s (new)\n", $2, substr($3, 2) }'
 EOS
 
 read -r -d '' BOX_CLEANUP <<'EOS' || true
@@ -242,7 +261,7 @@ cmd_install() {
   fi
 
   step "Installing the app inside the container"
-  in_box "$BOX_PROVISION" "$KEY_URL" "$REPO_URL" "$KEY_FINGERPRINT"
+  in_box "$BOX_PROVISION" "$KEY_URL" "$REPO_URL" "$KEY_FINGERPRINT" "$EXTRA_PACKAGES"
 
   install_desktop_entry
   install_helpers
@@ -256,8 +275,12 @@ cmd_update() {
   preflight
   require_container
   offer_script_update
+  if [[ $ASSUME_YES -eq 0 && -t 0 ]] && ! confirm_container_update; then
+    info "The app and container were not changed."
+    return 0
+  fi
   step "Updating '$CONTAINER'"
-  in_box "$BOX_PROVISION" "$KEY_URL" "$REPO_URL" "$KEY_FINGERPRINT"
+  in_box "$BOX_PROVISION" "$KEY_URL" "$REPO_URL" "$KEY_FINGERPRINT" "$EXTRA_PACKAGES"
   in_box "$BOX_CLEANUP"
   install_desktop_entry
   step "Done. Restart Claude (Quit from the tray icon) to use the new version."
@@ -321,30 +344,32 @@ replace_script() {
   step "ai-desktop-box script updated to $latest"
 }
 
-# Lists the package updates waiting in the container, without installing them
-show_container_updates() {
-  local list
-  info "Checking for package updates in '$CONTAINER'..."
-  if ! list=$(in_box 'sudo apt-get -q update >/dev/null
-      LC_ALL=C apt list --upgradable 2>/dev/null | sed "/^Listing/d"'); then
-    warn "Could not check for package updates."
-  elif [[ -z $list ]]; then
-    info "No package updates waiting."
+# Shows what an update would change in the container, without changing it
+show_container_changes() {
+  local changes
+  info "Checking for changes in '$CONTAINER'..."
+  if ! changes=$(in_box "$BOX_PREVIEW" "$EXTRA_PACKAGES"); then
+    warn "Could not check for package changes."
+  elif [[ -z $changes ]]; then
+    info "All packages are up to date."
   else
-    printf '%s\n' "$list"
+    # Long lists open in a pager, short ones are printed directly
+    if [[ -t 1 ]] && command -v less >/dev/null; then
+      printf '%s\n' "$changes" | less -FX || true
+    else
+      printf '%s\n' "$changes"
+    fi
   fi
-  info "A new script version can also add packages or settings, see the changelog:"
-  info "https://github.com/$GITHUB_REPO/blob/main/CHANGELOG.md"
 }
 
-# Asked after self-update. Default is no.
+# Asked before the container is updated. Default is no.
 confirm_container_update() {
   local reply
   while true; do
-    read -r -p "Update the app and container now? [y]es / [d]etails (list updates) / [N]o: " reply || return 1
+    read -r -p "Update the app and container? [y]es / [d]iff (show changes) / [N]o: " reply || return 1
     case "$reply" in
       [Yy]) return 0 ;;
-      [Dd]) show_container_updates ;;
+      [Dd]) show_container_changes ;;
       *) return 1 ;;
     esac
   done
@@ -400,8 +425,9 @@ cmd_self_update() {
   fi
   replace_script "$tmp"
 
-  # The container is a separate decision. -y only covers the script.
-  if [[ $ASSUME_YES -eq 0 && -t 0 ]] && container_exists && confirm_container_update; then
+  # The container is a separate decision: update asks before changing it, and the
+  # new version knows which packages it needs. -y only covers the script.
+  if [[ $ASSUME_YES -eq 0 && -t 0 ]] && container_exists; then
     exec "$BIN_FILE" update
   fi
   info "The app and container were not changed. Update them with: ai-desktop-box update"
@@ -491,7 +517,7 @@ Usage: $(basename "$0") <command> [options]
 
 Commands:
   install            Create the container, install Claude Desktop, add a menu entry
-  update             Update the app and container
+  update             Update the app and container (asks first, can show changes)
   self-update        Update only this script from GitHub (asks first)
   uninstall          Remove the container, menu entry and helpers
     --purge          ...and also delete your settings in ~/.config/Claude

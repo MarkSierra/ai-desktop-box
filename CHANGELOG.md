@@ -10,7 +10,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 - `install`: creates an Ubuntu 26.04 Toolbx container, verifies Anthropic's signing key fingerprint, installs `claude-desktop` from Anthropic's official APT repository, creates the menu entry and icons
 - Selected recommended packages (sound, tray icon, sandbox and SSH for Claude Code) plus emoji font, without `gnome-keyring` and QEMU
 - Portal-based `xdg-open` and `xdg-email`, so links open on the host
-- `update`: updates the app and container, and applies packages and settings added in newer script versions
+- `update`: asks first, can list every package that would change, then updates the app and container and applies packages and settings added in newer script versions
 - `update` and `self-update` check GitHub for a newer script version, can show the changes, and only replace the script after you agree. `self-update` leaves the container alone unless you say yes to that too
 - `uninstall` with optional `--purge`
 - `cowork`: optional Cowork setup with confirmation
