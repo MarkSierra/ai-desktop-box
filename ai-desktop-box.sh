@@ -42,9 +42,9 @@ KEY_URL="https://downloads.claude.ai/claude-desktop/key.asc"
 REPO_URL="https://downloads.claude.ai/claude-desktop/apt/stable"
 KEY_FINGERPRINT="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 
-# Installed next to claude-desktop: sound, tray icon, sandbox and SSH for Claude
+# Installed next to claude-desktop: keyring client library, sound, tray icon, sandbox and SSH for Claude
 # Code, emoji font, and the portal-based xdg-open. "update" adds missing ones.
-EXTRA_PACKAGES="libasound2t64 libayatana-appindicator3-1 bubblewrap socat openssh-client fonts-noto-color-emoji flatpak-xdg-utils"
+EXTRA_PACKAGES="libsecret-1-0 libasound2t64 libayatana-appindicator3-1 bubblewrap socat openssh-client fonts-noto-color-emoji flatpak-xdg-utils"
 
 # Files created on the host
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
@@ -269,6 +269,12 @@ cmd_install() {
   step "Done"
   info "Start Claude from your application menu (log out and back in if it doesn't show up yet)."
   info "Update later with: ai-desktop-box update"
+  if [[ ${XDG_CURRENT_DESKTOP:-} == *GNOME* ]]; then
+    echo
+    info "GNOME hides tray icons by default. To see Claude's icon (and quit the app from it),"
+    info "install the 'AppIndicator Support' extension:"
+    info "https://extensions.gnome.org/extension/615/appindicator-support/"
+  fi
 }
 
 cmd_update() {

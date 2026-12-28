@@ -92,6 +92,13 @@ The next `ai-desktop-box update` applies anything a new version adds (for exampl
 
 Example: `AI_DESKTOP_BOX_RELEASE=24.04 bash ai-desktop-box.sh install`. Your choice is saved in `~/.config/ai-desktop-box.conf`.
 
+## GNOME (Silverblue)
+
+Not tested yet, but nothing in the script depends on KDE. Two things differ on GNOME:
+
+- **Tray icon:** GNOME doesn't show tray icons by default. Install the [AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support/) extension to see Claude's icon. Without it, closing the window may leave the app running with no visible way to quit it. The installer prints a reminder but doesn't install the extension for you.
+- **Keyring:** The app uses the `gnome-keyring` that already runs on your host. You don't need to install it in the container, and shouldn't, because the two could compete.
+
 ## Cowork (optional)
 
 Cowork runs tasks in a local virtual machine and needs KVM. `ai-desktop-box cowork` installs QEMU in the container and makes two changes on the **host**, after asking you:
