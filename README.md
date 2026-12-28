@@ -5,6 +5,16 @@ Run **Claude Desktop for Linux (beta)** on **Fedora Atomic desktops** such as Ki
 > **Unofficial.** This project is not affiliated with, endorsed by or supported by Anthropic. "Claude" is a trademark of Anthropic.
 > The script does **not** repackage or redistribute the app. It installs the official `claude-desktop` package directly from Anthropic's APT repository and verifies Anthropic's signing key fingerprint.
 
+## Quick install
+
+One command, no `sudo` on your host:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MarkSierra/ai-desktop-box/main/docs/install.sh | bash
+```
+
+Then start **Claude** from your application menu. Works on Fedora Atomic desktops with `toolbox`, see [Requirements](#requirements). Prefer to read the script before you run it? See [Install step by step](#install-step-by-step).
+
 ## Why?
 
 Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debian. Fedora Atomic desktops can't install `.deb` packages, and layering foreign packages on the host isn't an option either. Toolbx gives you an Ubuntu environment that shares your home folder, display and session with the host, so the app runs as if it were installed natively.
@@ -25,9 +35,9 @@ Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debi
 - x86_64 or arm64
 - A paid Claude plan to use Claude Code and Cowork (chat works on any plan)
 
-## Install
+## Install step by step
 
-Download the script, read it, then run it:
+Download the script, read it, then run it (the [quick install](#quick-install) does the same without the reading, and leaves no downloaded file behind):
 
 ```bash
 curl -fsSLO https://github.com/MarkSierra/ai-desktop-box/releases/latest/download/ai-desktop-box.sh
