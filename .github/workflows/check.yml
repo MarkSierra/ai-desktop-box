@@ -16,7 +16,7 @@ jobs:
       - name: Syntax
         run: bash -n ai-desktop-box.sh
       - name: ShellCheck
-        run: shellcheck ai-desktop-box.sh
+        run: shellcheck ai-desktop-box.sh docs/install.sh
       - name: Script runs and its version is in the changelog
         run: |
           bash ai-desktop-box.sh help
