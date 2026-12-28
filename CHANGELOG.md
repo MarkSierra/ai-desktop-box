@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to this project are documented here.
+This project uses [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-12-28
+
+### Added
+
+- `install`: creates an Ubuntu 26.04 Toolbx container, verifies Anthropic's signing key fingerprint, installs `claude-desktop` from Anthropic's official APT repository, creates the menu entry and icons
+- Selected recommended packages (sound, tray icon, sandbox and SSH for Claude Code) plus emoji font, without `gnome-keyring` and QEMU
+- Portal-based `xdg-open` and `xdg-email`, so links open on the host
+- `update`: updates the app and container, and applies packages and settings added in newer script versions
+- `update` and `self-update` check GitHub for a newer script version, can show the changes, and only replace the script after you agree
+- `uninstall` with optional `--purge`
+- `cowork`: optional Cowork setup with confirmation
+- `status` and `version`

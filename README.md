@@ -1,0 +1,130 @@
+# ai-desktop-box
+
+Run the official **Claude Desktop for Linux (beta)** on **Fedora Atomic desktops** such as Kinoite, inside an Ubuntu [Toolbx](https://containertoolbx.org/) container. You get a normal application menu entry and nothing is installed on your immutable host system.
+
+> **Unofficial.** This project is not affiliated with, endorsed by or supported by Anthropic. "Claude" is a trademark of Anthropic.
+> The script does **not** repackage or redistribute the app. It installs the official `claude-desktop` package directly from Anthropic's APT repository and verifies Anthropic's signing key fingerprint.
+
+## Why?
+
+Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debian. Fedora Atomic desktops can't install `.deb` packages, and layering foreign packages on the host isn't an option either. Toolbx gives you an Ubuntu environment that shares your home folder, display and session with the host, so the app runs as if it were installed natively.
+
+## What you get
+
+- Claude Desktop from Anthropic's official repository, kept up to date with `apt`
+- A menu entry with icon and the quick actions "New Chat", "New Claude Code Session" and "New Window"
+- Browser sign-in that hands back to the app (`claude://` links)
+- Links in the app open in your **host's** default browser
+- Tray icon, sound, emoji
+- One command to update everything: `ai-desktop-box update`
+- Optional Cowork setup (see below)
+
+## Requirements
+
+- A Fedora Atomic desktop with `toolbox` (the same steps were tested by hand on **Fedora Kinoite**; the script itself has not been tested on a real system yet)
+- x86_64 or arm64
+- A paid Claude plan to use Claude Code and Cowork (chat works on any plan)
+
+## Install
+
+Download the script, read it, then run it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/MarkSierra/ai-desktop-box/main/ai-desktop-box.sh
+less ai-desktop-box.sh
+bash ai-desktop-box.sh install
+```
+
+The script:
+
+1. Creates a Toolbx container named `ai-desktop-box` (Ubuntu 26.04)
+2. Updates it, downloads Anthropic's signing key and **aborts if the fingerprint isn't** `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`
+3. Adds Anthropic's APT repository and installs `claude-desktop`
+4. Installs a portal-based `xdg-open`, so links open in your host browser
+5. Creates the menu entry and copies the icons
+6. Installs itself as `~/.local/bin/ai-desktop-box`
+
+Then start **Claude** from your application menu. If it doesn't show up yet, log out and back in.
+
+You can save the downloaded script anywhere (for example in `~/Downloads`). The installer copies it to `~/.local/bin/ai-desktop-box`, which is on your `PATH` on Fedora, so **you can delete the downloaded file afterwards** and use the `ai-desktop-box` command from then on.
+
+## Usage
+
+| Command | What it does |
+|---|---|
+| `ai-desktop-box install` | Install (safe to run again, reuses an existing container) |
+| `ai-desktop-box update` | Update the app and container, and apply any changes from a newer script version |
+| `ai-desktop-box self-update` | Check GitHub for a newer ai-desktop-box script (asks first), then run `update` |
+| `ai-desktop-box status` | Show the installed app version and setup status |
+| `ai-desktop-box cowork` | Optional: set up Cowork (asks before changing your host) |
+| `ai-desktop-box uninstall` | Remove the container, menu entry, icons and helpers |
+| `ai-desktop-box uninstall --purge` | …and also delete your Claude settings in `~/.config/Claude` |
+| `ai-desktop-box version` | Print the script version |
+
+Add `-y` to skip confirmation prompts.
+
+The app does not update itself on Linux. Run `ai-desktop-box update` from time to time.
+
+### Updating ai-desktop-box itself
+
+`ai-desktop-box update` also checks GitHub for a newer version of this script. If there is one, you decide:
+
+- `y` replaces the script, then runs the update with the new version
+- `d` shows exactly what changed, then asks again
+- `n` (default) keeps your version and updates only the app and container
+
+The script is never replaced without your consent. With `-y`, `ai-desktop-box update` only prints a notice. `ai-desktop-box self-update` does the same check on demand; there, `-y` does accept the new version.
+
+A new version applies anything it adds (for example extra packages) to your existing container. You never need to uninstall first. See the [changelog](CHANGELOG.md).
+
+### Settings
+
+| Variable | Default | |
+|---|---|---|
+| `AI_DESKTOP_BOX_CONTAINER` | `ai-desktop-box` | Container name |
+| `AI_DESKTOP_BOX_RELEASE` | `26.04` | Ubuntu release for the container |
+
+Example: `AI_DESKTOP_BOX_RELEASE=24.04 bash ai-desktop-box.sh install`. Your choice is saved in `~/.config/ai-desktop-box.conf`.
+
+## Cowork (optional)
+
+Cowork runs tasks in a local virtual machine and needs KVM. `ai-desktop-box cowork` installs QEMU in the container and makes two changes on the **host**, after asking you:
+
+- adds your user to the `kvm` group (copies the group from `/usr/lib/group` to `/etc/group` if needed)
+- loads the `vhost_vsock` kernel module now and at boot (`/etc/modules-load.d/vhost_vsock.conf`)
+
+Log out and back in afterwards, then check with `ai-desktop-box status`. Cowork inside a Toolbx container is **untested** and may not work.
+
+To undo it, remove yourself from the `kvm` group and delete `/etc/modules-load.d/vhost_vsock.conf`.
+
+## What it changes on your system
+
+On the host, only files in your home folder:
+
+- `~/.local/share/applications/ai-desktop-box.desktop`
+- the app's icons in `~/.local/share/icons/hicolor/`
+- `~/.local/bin/ai-desktop-box`
+- `~/.config/ai-desktop-box.conf`
+
+The app stores its settings in `~/.config/Claude`, as it would on any Linux system. Everything else lives inside the container. `ai-desktop-box cowork` is the only command that changes system files, and only after asking.
+
+## Known limitations
+
+- Claude Desktop for Linux is in **beta**. Computer Use and dictation are not available on Linux.
+- The animated Claude Code mascot on the "New session" page doesn't appear on Linux (as of December 2026).
+- Local Claude Code sessions only see the tools installed **inside the container**. Install more with `toolbox enter ai-desktop-box` and `sudo apt install …`.
+- Files you open by double-click (`.mcpb`, `.skill`) must be in your home folder, because that's what the container can see.
+
+## Troubleshooting
+
+**Sign-in isn't remembered:** Make sure KWallet (KDE) or your desktop's keyring is enabled and unlocked. The app stores its sign-in there. The script deliberately doesn't install `gnome-keyring` in the container, because it conflicts with KWallet.
+
+**Links don't open:** Run `ai-desktop-box status` and check that `xdg-open` points to `/usr/local/bin/xdg-open`. If not, run `ai-desktop-box install` again.
+
+**Container creation fails:** Your Toolbx version may not offer an Ubuntu 26.04 image yet. Use `AI_DESKTOP_BOX_RELEASE=24.04 bash ai-desktop-box.sh install`.
+
+**Removing the cached Ubuntu image:** After uninstalling, `podman image ls` shows the cached `ubuntu-toolbox` image; remove it with `podman rmi <image>`.
+
+## License
+
+[MIT](LICENSE)
