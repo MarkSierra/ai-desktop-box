@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 This project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.2] - 2026-12-28
+
+### Added
+
+- COSMIC, Sway and other desktops that Electron doesn't recognize: the app now uses the host's keyring there, too
+- `status` shows the desktop and whether a keyring is available
+- README: list of supported Fedora Atomic Desktops
+
 ## [1.1.1] - 2026-12-28
 
 ### Changed

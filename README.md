@@ -21,7 +21,7 @@ Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debi
 
 ## Requirements
 
-- A Fedora Atomic desktop with `toolbox` (tested on **Fedora Kinoite**; Silverblue and others are untested)
+- A Fedora Atomic desktop with `toolbox` (see [Supported desktops](#supported-desktops))
 - x86_64 or arm64
 - A paid Claude plan to use Claude Code and Cowork (chat works on any plan)
 
@@ -109,12 +109,21 @@ The next `ai-desktop-box update` applies anything a new version adds (for exampl
 
 Example: `AI_DESKTOP_BOX_RELEASE=24.04 bash ai-desktop-box.sh install`. Your choice is saved in `~/.config/ai-desktop-box.conf`.
 
-## GNOME (Silverblue)
+## Supported desktops
 
-Not tested yet, but nothing in the script depends on KDE. Two things differ on GNOME:
+| Fedora Atomic Desktop | Status |
+|---|---|
+| Kinoite (KDE Plasma) | Tested |
+| Silverblue (GNOME) | Expected to work, untested. The tray icon needs an extension |
+| COSMIC Atomic | Expected to work, untested |
+| Sway Atomic | Expected to work, untested |
+| Budgie Atomic | Expected to work, untested |
 
-- **Tray icon:** GNOME doesn't show tray icons by default. Install the [AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support/) extension to see Claude's icon. Without it, closing the window may leave the app running with no visible way to quit it. The installer prints a reminder but doesn't install the extension for you.
-- **Keyring:** The app uses the `gnome-keyring` that already runs on your host. You don't need to install it in the container, and shouldn't, because the two could compete.
+If you use one of the untested ones, please open an issue with the output of `ai-desktop-box status` and tell us whether it works.
+
+**Tray icon on GNOME:** GNOME doesn't show tray icons by default. Install the [AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support/) extension to see Claude's icon. Without it, closing the window may leave the app running with no visible way to quit it. The installer prints a reminder but doesn't install the extension for you.
+
+**Keyring:** The app stores its sign-in in the keyring that runs on your host (KWallet, GNOME Keyring or oo7). Don't install another one in the container, because the two could compete. Electron, which the app is built on, only recognizes some desktops by name and uses no real keyring on the others. That's why the script adds a small wrapper in the container (`/usr/local/bin/claude-desktop`) that points the app to your keyring on COSMIC, Sway and other unrecognized desktops.
 
 ## Cowork (optional)
 
@@ -145,7 +154,7 @@ The app stores its settings in `~/.config/Claude`, as it would on any Linux syst
 
 ## Troubleshooting
 
-**Sign-in isn't remembered:** Make sure KWallet (KDE) or your desktop's keyring is enabled and unlocked. The app stores its sign-in there. The script deliberately doesn't install `gnome-keyring` in the container, because it conflicts with KWallet.
+**Sign-in isn't remembered:** Run `ai-desktop-box status` and check that `Keyring` says `ok`, and make sure the keyring is unlocked. The app stores its sign-in there. The script deliberately doesn't install `gnome-keyring` in the container, because it conflicts with KWallet.
 
 **Links don't open:** Run `ai-desktop-box status` and check that `xdg-open` points to `/usr/local/bin/xdg-open`. If not, run `ai-desktop-box install` again.
 

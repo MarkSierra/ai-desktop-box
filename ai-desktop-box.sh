@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-VERSION="1.1.1"
+VERSION="1.1.2"
 
 # --------------------------------------------------------------------------
 # Settings (override with environment variables or ~/.config/ai-desktop-box.conf)
@@ -210,6 +210,27 @@ for f in xdg-open xdg-email; do
     echo "@@ Could not find $f in flatpak-xdg-utils; links may not open."
   fi
 done
+# Electron picks the keyring by desktop name and falls back to a hard-coded
+# password on desktops it doesn't know (COSMIC, Sway, ...). This wrapper comes
+# first in PATH and points it to the host's keyring there. It checks at every
+# start, because the same home folder can be used with different desktops.
+echo "@@ Setting up the keyring for all desktops..."
+sudo tee /usr/local/bin/claude-desktop >/dev/null <<'WRAPPER'
+#!/bin/sh
+# Added by ai-desktop-box
+case ":${XDG_CURRENT_DESKTOP:-}:" in
+  ::) ;;
+  *:KDE:*|*:GNOME:*|*:XFCE:*|*:X-Cinnamon:*|*:Pantheon:*|*:Deepin:*|*:UKUI:*|*:Unity:*) ;;
+  *)
+    case " $* " in
+      *" --password-store="*) ;;
+      *) set -- --password-store=gnome-libsecret "$@" ;;
+    esac ;;
+esac
+exec /usr/bin/claude-desktop "$@"
+WRAPPER
+sudo chmod 0755 /usr/local/bin/claude-desktop
+
 echo "@@ Claude Desktop $(dpkg-query -W -f='${Version}' claude-desktop) is installed"
 EOS
 
@@ -759,6 +780,15 @@ cmd_status() {
   printf 'Claude app:    %s\n' "$ver"
   printf 'Menu entry:    %s\n' "$([[ -f $DESKTOP_FILE ]] && echo "$DESKTOP_FILE" || echo missing)"
   printf 'xdg-open:      %s\n' "$(in_box 'command -v xdg-open || echo missing' | tr -d '\r')"
+  # KWallet, GNOME Keyring and oo7 all offer the same D-Bus service
+  local keyring="not found, the sign-in may not be saved"
+  if ! command -v busctl >/dev/null; then
+    keyring="unknown"
+  elif busctl --user --no-pager list 2>/dev/null | grep -F org.freedesktop.secrets >/dev/null; then
+    keyring="ok"
+  fi
+  printf 'Desktop:       %s\n' "$(in_box 'echo "${XDG_CURRENT_DESKTOP:-unknown}"' | tr -d '\r')"
+  printf 'Keyring:       %s\n' "$keyring"
   local kvm vsock
   kvm=$(in_box '[ -r /dev/kvm ] && [ -w /dev/kvm ] && echo ok || echo "no access"' | tr -d '\r')
   vsock=$(in_box '[ -w /dev/vhost-vsock ] && echo ok || echo "no access"' | tr -d '\r')
