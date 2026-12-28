@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# ai-desktop-box - Run Claude Desktop for Linux (beta) on Fedora
-# Atomic desktops (Kinoite, Silverblue, ...) inside an Ubuntu Toolbox container.
+# ai-desktop-box - Run Claude Desktop for Linux (beta) on immutable and other Linux
+# systems with Toolbx (Fedora Kinoite, KDE Linux, ...) inside an Ubuntu container.
 #
 # UNOFFICIAL. Not affiliated with or endorsed by Anthropic.
 # The app itself is installed from Anthropic's official APT repository and is
@@ -145,7 +145,7 @@ preflight() {
   if [[ -e /run/.containerenv || -e /run/.toolboxenv ]]; then
     die "Run this script on the host, not inside a container."
   fi
-  command -v toolbox >/dev/null || die "toolbox is not installed. This script targets Fedora Atomic desktops."
+  command -v toolbox >/dev/null || die "toolbox is not installed. See https://containertoolbx.org/"
   command -v podman  >/dev/null || die "podman is not installed."
   [[ $CONTAINER =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "Invalid container name: $CONTAINER"
   case "$(uname -m)" in

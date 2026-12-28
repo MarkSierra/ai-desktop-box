@@ -1,6 +1,6 @@
 # ai-desktop-box
 
-Run **Claude Desktop for Linux (beta)** on **Fedora Atomic desktops** such as Kinoite, inside an Ubuntu [Toolbx](https://containertoolbx.org/) container. You get a normal application menu entry and nothing is installed on your immutable host system.
+Run **Claude Desktop for Linux (beta)** on **Linux systems with [Toolbx](https://containertoolbx.org/)**, inside an Ubuntu container. Made for immutable systems such as Fedora Kinoite, Silverblue or KDE Linux: you get a normal application menu entry, and no packages are installed on your host.
 
 > **Unofficial.** This project is not affiliated with, endorsed by or supported by Anthropic. "Claude" is a trademark of Anthropic.
 > The script does **not** repackage or redistribute the app. It installs the official `claude-desktop` package directly from Anthropic's APT repository and verifies Anthropic's signing key fingerprint.
@@ -13,11 +13,11 @@ One command, no `sudo` on your host:
 curl -fsSL https://marksierra.github.io/ai-desktop-box/install.sh | bash
 ```
 
-Then start **Claude** from your application menu. Works on Fedora Atomic desktops with `toolbox`, see [Requirements](#requirements). Prefer to read the script before you run it? See [Install step by step](#install-step-by-step).
+Then start **Claude** from your application menu. Should work on any Linux system with `toolbox`, see [what has been tested](#supported-systems). Prefer to read the script before you run it? See [Install step by step](#install-step-by-step).
 
 ## Why?
 
-Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debian. Fedora Atomic desktops can't install `.deb` packages, and layering foreign packages on the host isn't an option either. Toolbx gives you an Ubuntu environment that shares your home folder, display and session with the host, so the app runs as if it were installed natively.
+Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debian. Immutable systems such as the Fedora Atomic desktops can't install `.deb` packages, and changing the host isn't an option either. Toolbx gives you an Ubuntu environment that shares your home folder, display and session with the host, so the app runs as if it were installed natively.
 
 ## What you get
 
@@ -31,8 +31,8 @@ Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debi
 
 ## Requirements
 
-- A Fedora Atomic desktop or another system with `toolbox` (see [Supported desktops](#supported-desktops))
-- x86_64 or arm64
+- A Linux system with `toolbox` and `podman` (see [Supported systems](#supported-systems))
+- x86_64 or arm64 (tested on x86_64 only)
 - A paid Claude plan to use Claude Code and Cowork (chat works on any plan)
 
 ## Install step by step
@@ -56,7 +56,7 @@ The script:
 
 Then start **Claude** from your application menu. If it doesn't show up yet, log out and back in.
 
-You can save the downloaded script anywhere (for example in `~/Downloads`). The installer copies it to `~/.local/bin/ai-desktop-box`, which is on your `PATH` on Fedora, so **you can delete the downloaded file afterwards** and use the `ai-desktop-box` command from then on.
+You can save the downloaded script anywhere (for example in `~/Downloads`). The installer copies it to `~/.local/bin/ai-desktop-box`, so **you can delete the downloaded file afterwards** and use the `ai-desktop-box` command from then on. If your terminal does not find the command, `~/.local/bin` is not on your `PATH`; use the full path or add it.
 
 ## Usage
 
@@ -119,24 +119,20 @@ The next `ai-desktop-box update` applies anything a new version adds (for exampl
 
 Example: `AI_DESKTOP_BOX_RELEASE=24.04 bash ai-desktop-box.sh install`. Your choice is saved in `~/.config/ai-desktop-box.conf`.
 
-## Supported desktops
+## Supported systems
 
-| Fedora Atomic Desktop | Status |
-|---|---|
-| Kinoite (KDE Plasma) | Tested |
-| Silverblue (GNOME) | Expected to work, untested. The tray icon needs an extension |
-| COSMIC Atomic | Expected to work, untested |
-| Sway Atomic | Expected to work, untested |
-| Budgie Atomic | Expected to work, untested |
-
-It also runs on other systems that come with `toolbox`:
+It should work on any Linux system with `toolbox`. This is what has been tested so far:
 
 | System | Status |
 |---|---|
+| Fedora Kinoite (KDE Plasma) | Tested |
 | KDE Linux | Installs and starts, tested in a virtual machine |
 | GNOME OS | Installs and starts, tested in a virtual machine |
+| Fedora Silverblue (GNOME) | Untested. The tray icon needs an extension |
+| Fedora COSMIC, Sway and Budgie Atomic | Untested |
+| Other systems with `toolbox` | Untested |
 
-If you use one of the untested ones, please open an issue with the output of `ai-desktop-box status` and tell us whether it works.
+If you use an untested one, please open an issue with the output of `ai-desktop-box status` and tell us whether it works.
 
 **Tray icon on GNOME:** GNOME doesn't show tray icons by default. Install the [AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support/) extension to see Claude's icon. Without it, closing the window may leave the app running with no visible way to quit it. The installer prints a reminder but doesn't install the extension for you.
 
