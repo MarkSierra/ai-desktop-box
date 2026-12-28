@@ -31,7 +31,7 @@ Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debi
 
 ## Requirements
 
-- A Fedora Atomic desktop with `toolbox` (see [Supported desktops](#supported-desktops))
+- A Fedora Atomic desktop or another system with `toolbox` (see [Supported desktops](#supported-desktops))
 - x86_64 or arm64
 - A paid Claude plan to use Claude Code and Cowork (chat works on any plan)
 
@@ -129,6 +129,13 @@ Example: `AI_DESKTOP_BOX_RELEASE=24.04 bash ai-desktop-box.sh install`. Your cho
 | Sway Atomic | Expected to work, untested |
 | Budgie Atomic | Expected to work, untested |
 
+It also runs on other systems that come with `toolbox`:
+
+| System | Status |
+|---|---|
+| KDE Linux | Installs and starts, tested in a virtual machine |
+| GNOME OS | Installs and starts, tested in a virtual machine |
+
 If you use one of the untested ones, please open an issue with the output of `ai-desktop-box status` and tell us whether it works.
 
 **Tray icon on GNOME:** GNOME doesn't show tray icons by default. Install the [AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support/) extension to see Claude's icon. Without it, closing the window may leave the app running with no visible way to quit it. The installer prints a reminder but doesn't install the extension for you.
@@ -156,7 +163,7 @@ On the host, only files in your home folder:
 - `~/.config/ai-desktop-box.conf`
 - `~/.local/state/ai-desktop-box/last.log`
 
-The app stores its settings in `~/.config/Claude`, as it would on any Linux system. Everything else lives inside the container. `ai-desktop-box cowork --install` is the only command that may change system files, and only after asking.
+The app's font cache is in `~/.cache/ai-desktop-box`. The app stores its settings in `~/.config/Claude`, as it would on any Linux system. Everything else lives inside the container. `ai-desktop-box cowork --install` is the only command that may change system files, and only after asking.
 
 ## Known limitations
 
@@ -169,6 +176,8 @@ The app stores its settings in `~/.config/Claude`, as it would on any Linux syst
 **Sign-in isn't remembered:** Run `ai-desktop-box status` and check that `Keyring` says `ok`, and make sure the keyring is unlocked. The app stores its sign-in there. The script deliberately doesn't install `gnome-keyring` in the container, because it conflicts with KWallet.
 
 **Links don't open:** Run `ai-desktop-box status` and check that `xdg-open` points to `/usr/local/bin/xdg-open`. If not, run `ai-desktop-box install` again.
+
+**Text is missing, for example on buttons:** Containers share the font cache in your home folder, and an outdated one can make text invisible. Version 1.1.5 and newer give the app its own font cache. Run `ai-desktop-box self-update` and `ai-desktop-box update`, then restart Claude.
 
 **Container creation fails:** Your Toolbx version may not offer an Ubuntu 26.04 image yet. Use `AI_DESKTOP_BOX_RELEASE=24.04 bash ai-desktop-box.sh install`.
 

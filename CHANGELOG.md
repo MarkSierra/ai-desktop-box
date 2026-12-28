@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 This project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.5] - 2026-12-28
+
+### Fixed
+
+- Missing text in the app, for example on the sign-in button, on systems with several containers. They share one font cache in the home folder, so the app now uses its own
+
 ## [1.1.4] - 2026-12-28
 
 ### Changed

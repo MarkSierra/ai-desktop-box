@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-VERSION="1.1.4"
+VERSION="1.1.5"
 
 # --------------------------------------------------------------------------
 # Settings (override with environment variables or ~/.config/ai-desktop-box.conf)
@@ -213,6 +213,22 @@ for f in xdg-open xdg-email; do
     echo "@@ Could not find $f in flatpak-xdg-utils; links may not open."
   fi
 done
+# All containers share ~/.cache/fontconfig, and font directories have the same
+# paths in each of them. A cache written by another container can make text
+# invisible, so the app gets a copy of the font configuration with its own cache.
+echo "@@ Setting up the fonts..."
+sudo mkdir -p /usr/local/etc/ai-desktop-box
+sed -e 's|<cachedir prefix="xdg">fontconfig</cachedir>|<cachedir prefix="xdg">ai-desktop-box/fontconfig</cachedir>|' \
+    -e '/<cachedir>~\/.fontconfig<\/cachedir>/d' \
+    -e 's|\(<include ignore_missing="yes">\)conf.d</include>|\1/etc/fonts/conf.d</include>|' \
+    /etc/fonts/fonts.conf > "$tmp/fonts.conf"
+if grep 'ai-desktop-box/fontconfig' "$tmp/fonts.conf" >/dev/null; then
+  sudo install -m 0644 "$tmp/fonts.conf" /usr/local/etc/ai-desktop-box/fonts.conf
+else
+  sudo rm -f /usr/local/etc/ai-desktop-box/fonts.conf
+  echo "@@ Unknown font configuration, using the shared font cache."
+fi
+
 # Electron picks the keyring by desktop name and falls back to a hard-coded
 # password on desktops it doesn't know (COSMIC, Sway, ...). This wrapper comes
 # first in PATH and points it to the host's keyring there. It checks at every
@@ -221,6 +237,9 @@ echo "@@ Setting up the keyring for all desktops..."
 sudo tee /usr/local/bin/claude-desktop >/dev/null <<'WRAPPER'
 #!/bin/sh
 # Added by ai-desktop-box
+if [ -r /usr/local/etc/ai-desktop-box/fonts.conf ]; then
+  export FONTCONFIG_FILE=/usr/local/etc/ai-desktop-box/fonts.conf
+fi
 case ":${XDG_CURRENT_DESKTOP:-}:" in
   ::) ;;
   *:KDE:*|*:GNOME:*|*:XFCE:*|*:X-Cinnamon:*|*:Pantheon:*|*:Deepin:*|*:UKUI:*|*:Unity:*) ;;
@@ -717,6 +736,7 @@ cmd_uninstall() {
     undo_cowork
   fi
   rm -f "$CONFIG_FILE" "$LOG_FILE"
+  rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/ai-desktop-box"
   rmdir "$(dirname "$LOG_FILE")" 2>/dev/null || true
   [[ $purge -eq 1 ]] && rm -rf "$HOME/.config/Claude" && info "Removed ~/.config/Claude"
   rm -f "$BIN_FILE"
