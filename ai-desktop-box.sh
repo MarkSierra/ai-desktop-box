@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-VERSION="1.1.3"
+VERSION="1.1.4"
 
 # --------------------------------------------------------------------------
 # Settings (override with environment variables or ~/.config/ai-desktop-box.conf)
@@ -53,7 +53,7 @@ KEY_FINGERPRINT="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 # Code, emoji font, and the portal-based xdg-open. "update" adds missing ones.
 EXTRA_PACKAGES="libsecret-1-0 libasound2t64 libayatana-appindicator3-1 bubblewrap socat openssh-client fonts-noto-color-emoji flatpak-xdg-utils"
 
-# Only needed for Cowork
+# Only needed for Cowork tasks that run on this computer (Team and Enterprise plans)
 COWORK_PACKAGES="qemu-system-x86 ovmf virtiofsd"
 
 # Files created on the host
@@ -743,15 +743,18 @@ cmd_cowork() {
     install) cowork_install ;;
     remove)  cowork_remove ;;
     *)
-      echo "Cowork lets Claude work on longer tasks with your local files. It needs a"
-      echo "virtual machine (QEMU/KVM) and is not required for chat or Claude Code."
+      echo "Cowork lets Claude work on longer tasks, also with folders you share."
+      echo
+      echo "Pro, Max and Ultra: Cowork works without any setup. New tasks run in the cloud."
+      echo "Team and Enterprise: tasks that run on this computer need a virtual machine"
+      echo "(QEMU/KVM)."
       echo
       if cowork_installed; then
         echo "QEMU is installed in '$CONTAINER'."
         echo "Remove it with:  ai-desktop-box cowork --remove"
       else
         echo "QEMU is not installed in '$CONTAINER'."
-        echo "Install it with: ai-desktop-box cowork --install   (asks first)"
+        echo "If you need it:  ai-desktop-box cowork --install   (asks first)"
       fi
       ;;
   esac
@@ -785,7 +788,7 @@ cowork_remove() {
     || die "Could not check which packages would be removed."
   CHANGES_KNOWN=1
   if [[ -z $CHANGES && $COWORK_KVM_GROUP -eq 0 && $COWORK_VSOCK -eq 0 ]]; then
-    info "Cowork is not set up. Nothing to remove."
+    info "QEMU is not installed. Nothing to remove."
     return 0
   fi
 
@@ -797,7 +800,7 @@ cowork_remove() {
     echo "  - undo the changes 'cowork --install' made on the HOST (needs sudo)"
   fi
   echo "Claude, your settings and your files stay as they are. Quit Claude first."
-  confirm_cowork "Remove Cowork?" || { echo "Nothing was changed."; return 0; }
+  confirm_cowork "Remove QEMU?" || { echo "Nothing was changed."; return 0; }
 
   if [[ -n $CHANGES ]]; then
     step "Removing QEMU from the container"
@@ -831,11 +834,14 @@ cowork_install() {
   [[ -w /dev/vhost-vsock ]] || need_vsock=1
 
   if [[ -z $CHANGES && $need_kvm -eq 0 && $need_vsock -eq 0 ]]; then
-    info "Cowork is already set up. Nothing to do."
+    info "QEMU is already installed. Nothing to do."
     return 0
   fi
 
-  echo "Cowork runs tasks in a local virtual machine (QEMU/KVM). This will:"
+  echo "You only need this for Cowork tasks that run on this computer (Team and"
+  echo "Enterprise plans). On Pro, Max and Ultra, Cowork works without it."
+  echo
+  echo "This will:"
   if [[ -n $CHANGES ]]; then
     echo "  - install QEMU, OVMF and virtiofsd inside the container ($(grep -c . <<< "$CHANGES") packages)"
   fi
@@ -844,8 +850,8 @@ cowork_install() {
   if [[ $need_kvm -eq 0 && $need_vsock -eq 0 ]]; then
     echo "Your host already allows access to KVM, so nothing changes there."
   fi
-  echo "Cowork inside a Toolbox container is not guaranteed to work."
-  confirm_cowork "Set up Cowork?" || { echo "Nothing was changed."; return 0; }
+  echo "The virtual machine is untested inside a Toolbox container."
+  confirm_cowork "Install QEMU?" || { echo "Nothing was changed."; return 0; }
 
   step "Installing QEMU in the container"
   start_log "cowork --install"
@@ -908,7 +914,7 @@ cmd_status() {
   kvm=$(in_box '[ -r /dev/kvm ] && [ -w /dev/kvm ] && echo ok || echo "no access"' | tr -d '\r')
   vsock=$(in_box '[ -w /dev/vhost-vsock ] && echo ok || echo "no access"' | tr -d '\r')
   printf 'Cowork:        %s (/dev/kvm %s, /dev/vhost-vsock %s)\n' \
-    "$(cowork_installed && echo "QEMU installed" || echo "not set up")" "$kvm" "$vsock"
+    "$(cowork_installed && echo "QEMU installed" || echo "QEMU not installed, only needed on Team/Enterprise")" "$kvm" "$vsock"
 }
 
 cmd_help() {
@@ -927,9 +933,9 @@ Commands:
   rollback [VERSION] Go back to the previous (or given) app version and stay there
     --list           ...show the available versions
     --undo           ...allow updates of the app again
-  cowork             Show whether Cowork is set up (optional feature)
-    --install        ...set it up (asks first)
-    --remove         ...remove it again (asks first)
+  cowork             Explain Cowork and show whether QEMU is installed for it
+    --install        ...install QEMU, only needed on Team and Enterprise plans
+    --remove         ...remove QEMU again
   status             Show what is installed
   version            Print the script version
   help               Show this help

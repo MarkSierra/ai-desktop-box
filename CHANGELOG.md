@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 This project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.4] - 2026-12-28
+
+### Changed
+
+- Clarified that Cowork needs no setup on Pro, Max and Ultra plans, because new tasks run in the cloud there. QEMU is only needed for tasks that run on your computer (Team and Enterprise). If you installed it without needing it, run `ai-desktop-box cowork --remove`
+
 ## [1.1.3] - 2026-12-28
 
 ### Added
