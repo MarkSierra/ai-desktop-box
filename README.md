@@ -162,6 +162,10 @@ The app stores its settings in `~/.config/Claude`, as it would on any Linux syst
 
 **Removing the cached Ubuntu image:** After uninstalling, `podman image ls` shows the cached `ubuntu-toolbox` image; remove it with `podman rmi <image>`.
 
+## Contact
+
+Questions, problems or concerns about this project? Please [open an issue](https://github.com/MarkSierra/ai-desktop-box/issues).
+
 ## License
 
 [MIT](LICENSE)
