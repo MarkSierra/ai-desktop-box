@@ -57,7 +57,7 @@ You can save the downloaded script anywhere (for example in `~/Downloads`). The 
 | `ai-desktop-box self-update` | Update only this script from GitHub (asks first) |
 | `ai-desktop-box rollback` | Go back to the previous app version and stay there (see below) |
 | `ai-desktop-box status` | Show the installed app version and setup status |
-| `ai-desktop-box cowork` | Optional: set up Cowork (asks first) |
+| `ai-desktop-box cowork` | Show whether Cowork is set up (optional, see below). `--install` sets it up, `--remove` removes it |
 | `ai-desktop-box uninstall` | Remove the container, menu entry, icons and helpers, and undo host changes made by `cowork` |
 | `ai-desktop-box uninstall --purge` | …and also delete your Claude settings in `~/.config/Claude` |
 | `ai-desktop-box version` | Print the script version |
@@ -127,12 +127,12 @@ If you use one of the untested ones, please open an issue with the output of `ai
 
 ## Cowork (optional)
 
-Cowork runs tasks in a local virtual machine and needs KVM. `ai-desktop-box cowork` installs QEMU in the container. Fedora usually grants access to KVM already, and then nothing changes on the host. Only if access is missing, it also makes these changes on the **host**, after asking you:
+Cowork runs tasks in a local virtual machine and needs KVM. `ai-desktop-box cowork --install` installs QEMU in the container. Fedora usually grants access to KVM already, and then nothing changes on the host. Only if access is missing, it also makes these changes on the **host**, after asking you:
 
 - adds your user to the `kvm` group (copies the group from `/usr/lib/group` to `/etc/group` if needed); log out and back in afterwards
 - loads the `vhost_vsock` kernel module now and at boot (`/etc/modules-load.d/vhost_vsock.conf`)
 
-`ai-desktop-box uninstall` undoes the changes that this command made. Check the setup with `ai-desktop-box status`. Cowork inside a Toolbx container is **untested** and may not work.
+`ai-desktop-box cowork --remove` removes QEMU again and undoes the host changes that `--install` made. `ai-desktop-box uninstall` does so, too. Check the setup with `ai-desktop-box status`. Cowork inside a Toolbx container is **untested** and may not work.
 
 ## What it changes on your system
 
@@ -144,7 +144,7 @@ On the host, only files in your home folder:
 - `~/.config/ai-desktop-box.conf`
 - `~/.local/state/ai-desktop-box/last.log`
 
-The app stores its settings in `~/.config/Claude`, as it would on any Linux system. Everything else lives inside the container. `ai-desktop-box cowork` is the only command that changes system files, and only after asking.
+The app stores its settings in `~/.config/Claude`, as it would on any Linux system. Everything else lives inside the container. `ai-desktop-box cowork --install` is the only command that may change system files, and only after asking.
 
 ## Known limitations
 

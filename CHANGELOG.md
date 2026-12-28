@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 This project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.3] - 2026-12-28
+
+### Added
+
+- `cowork --remove`: removes QEMU from the container and undoes the host changes made by `cowork --install`
+
+### Changed
+
+- `cowork` without an option only shows whether Cowork is set up. Use `cowork --install` to set it up. Both `--install` and `--remove` can list the packages before you decide
+- `status` shows whether QEMU is installed
+
 ## [1.1.2] - 2026-12-28
 
 ### Added

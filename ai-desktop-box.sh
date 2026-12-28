@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-VERSION="1.1.2"
+VERSION="1.1.3"
 
 # --------------------------------------------------------------------------
 # Settings (override with environment variables or ~/.config/ai-desktop-box.conf)
@@ -52,6 +52,9 @@ KEY_FINGERPRINT="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 # Installed next to claude-desktop: keyring client library, sound, tray icon, sandbox and SSH for Claude
 # Code, emoji font, and the portal-based xdg-open. "update" adds missing ones.
 EXTRA_PACKAGES="libsecret-1-0 libasound2t64 libayatana-appindicator3-1 bubblewrap socat openssh-client fonts-noto-color-emoji flatpak-xdg-utils"
+
+# Only needed for Cowork
+COWORK_PACKAGES="qemu-system-x86 ovmf virtiofsd"
 
 # Files created on the host
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
@@ -234,10 +237,22 @@ sudo chmod 0755 /usr/local/bin/claude-desktop
 echo "@@ Claude Desktop $(dpkg-query -W -f='${Version}' claude-desktop) is installed"
 EOS
 
+# Prepended to the previews below: turns the output of "apt-get -s" into one line
+# per package (+ new, ~ changed, - removed)
+read -r -d '' BOX_FORMAT <<'EOS' || true
+export LC_ALL=C
+format_changes() {
+  awk '
+  ($1 != "Inst" && $1 != "Remv") || seen[$1 $2]++ { next }
+  $1 == "Remv" { printf "  - %s %s (removed)\n", $2, substr($3, 2, length($3) - 2); next }
+  $3 ~ /^\[/   { printf "  ~ %s %s -> %s\n", $2, substr($3, 2, length($3) - 2), substr($4, 2); next }
+               { printf "  + %s %s (new)\n", $2, substr($3, 2) }'
+}
+EOS
+
 # Simulates what BOX_PROVISION and BOX_CLEANUP would do and prints one line per
 # package. Only refreshes the package lists. Argument: $1 extra packages
 read -r -d '' BOX_PREVIEW <<'EOS' || true
-export LC_ALL=C
 sudo apt-get -q update >/dev/null
 app_sim=(apt-get -s --no-install-recommends install claude-desktop)
 if apt-mark showhold | grep -qx claude-desktop; then app_sim=(true); fi
@@ -245,11 +260,7 @@ sim=$(apt-get -s upgrade &&
       "${app_sim[@]}" &&
       apt-get -s install curl gnupg ca-certificates $1 &&
       apt-get -s autoremove)
-printf '%s\n' "$sim" | awk '
-  ($1 != "Inst" && $1 != "Remv") || seen[$1 $2]++ { next }
-  $1 == "Remv" { printf "  - %s %s (removed)\n", $2, substr($3, 2, length($3) - 2); next }
-  $3 ~ /^\[/   { printf "  ~ %s %s -> %s\n", $2, substr($3, 2, length($3) - 2), substr($4, 2); next }
-               { printf "  + %s %s (new)\n", $2, substr($3, 2) }'
+printf '%s\n' "$sim" | format_changes
 EOS
 
 # Prints "installed<TAB>target" for a rollback. The target is $1 if given, else the
@@ -500,7 +511,7 @@ CHANGES=""
 CHANGES_KNOWN=0
 check_container_changes() {
   info "Checking for changes in '$CONTAINER'..."
-  if CHANGES=$(in_box "$BOX_PREVIEW" "$EXTRA_PACKAGES"); then
+  if CHANGES=$(in_box "$BOX_FORMAT"$'\n'"$BOX_PREVIEW" "$EXTRA_PACKAGES"); then
     CHANGES_KNOWN=1
   else
     warn "Could not check for package changes."
@@ -668,6 +679,7 @@ undo_cowork() {
   if [[ $COWORK_VSOCK -eq 1 ]]; then
     if sudo rm -f "$VSOCK_FILE"; then
       info "Removed $VSOCK_FILE"
+      COWORK_VSOCK=0
     else
       warn "Could not remove $VSOCK_FILE. Remove it with: sudo rm $VSOCK_FILE"
     fi
@@ -675,6 +687,7 @@ undo_cowork() {
   if [[ $COWORK_KVM_GROUP -eq 1 ]]; then
     if sudo gpasswd -d "$USER" kvm >/dev/null; then
       info "Removed $USER from the kvm group (takes effect after the next login)"
+      COWORK_KVM_GROUP=0
     else
       warn "Could not leave the kvm group. Try: sudo gpasswd -d $USER kvm"
     fi
@@ -711,31 +724,133 @@ cmd_uninstall() {
   info "The Ubuntu Toolbox image is still cached. Remove it with 'podman image ls' and 'podman rmi <image>' if you like."
 }
 
+cowork_installed() {
+  in_box 'dpkg-query -W -f="\${Status}" qemu-system-x86 2>/dev/null | grep "ok installed" >/dev/null'
+}
+
 cmd_cowork() {
   preflight
   require_container
+  local action="" a
+  for a in "$@"; do
+    case "$a" in
+      --install) action=install ;;
+      --remove) action=remove ;;
+      *) die "Unknown option for cowork: $a" ;;
+    esac
+  done
+  case "$action" in
+    install) cowork_install ;;
+    remove)  cowork_remove ;;
+    *)
+      echo "Cowork lets Claude work on longer tasks with your local files. It needs a"
+      echo "virtual machine (QEMU/KVM) and is not required for chat or Claude Code."
+      echo
+      if cowork_installed; then
+        echo "QEMU is installed in '$CONTAINER'."
+        echo "Remove it with:  ai-desktop-box cowork --remove"
+      else
+        echo "QEMU is not installed in '$CONTAINER'."
+        echo "Install it with: ai-desktop-box cowork --install   (asks first)"
+      fi
+      ;;
+  esac
+}
+
+# Asks before Cowork packages are installed or removed. $1: question.
+# "d" lists the packages in CHANGES. Default is no.
+confirm_cowork() {
+  [[ $ASSUME_YES -eq 1 ]] && return 0
+  local reply
+  while true; do
+    read -r -p "$1 [y]es / [d]iff (show changes) / [N]o: " reply || return 1
+    case "$reply" in
+      [Yy]) return 0 ;;
+      [Dd])
+        if [[ -n $CHANGES ]]; then
+          show_container_changes
+        else
+          info "No package changes."
+        fi
+        ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
+cowork_remove() {
+  # shellcheck disable=SC2086 # expanded inside the container
+  CHANGES=$(in_box "$BOX_FORMAT"$'\n''sim=$(apt-get -s --autoremove remove $1)
+    printf "%s\n" "$sim" | format_changes' "$COWORK_PACKAGES") \
+    || die "Could not check which packages would be removed."
+  CHANGES_KNOWN=1
+  if [[ -z $CHANGES && $COWORK_KVM_GROUP -eq 0 && $COWORK_VSOCK -eq 0 ]]; then
+    info "Cowork is not set up. Nothing to remove."
+    return 0
+  fi
+
+  echo "This will:"
+  if [[ -n $CHANGES ]]; then
+    echo "  - remove QEMU and what only it needs from the container ($(grep -c . <<< "$CHANGES") packages)"
+  fi
+  if [[ $COWORK_KVM_GROUP -eq 1 || $COWORK_VSOCK -eq 1 ]]; then
+    echo "  - undo the changes 'cowork --install' made on the HOST (needs sudo)"
+  fi
+  echo "Claude, your settings and your files stay as they are. Quit Claude first."
+  confirm_cowork "Remove Cowork?" || { echo "Nothing was changed."; return 0; }
+
+  if [[ -n $CHANGES ]]; then
+    step "Removing QEMU from the container"
+    start_log "cowork --remove"
+    # shellcheck disable=SC2086
+    in_box_logged 'sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q --autoremove remove $1' "$COWORK_PACKAGES"
+  fi
+  if [[ $COWORK_KVM_GROUP -eq 1 || $COWORK_VSOCK -eq 1 ]]; then
+    undo_cowork
+    save_config
+  fi
+  step "Done"
+}
+
+cowork_install() {
   [[ $(uname -m) == x86_64 ]] || die "The Cowork setup in this script is only written for x86_64."
 
   [[ -e /dev/kvm ]] || die "/dev/kvm is missing. Enable Intel VT-x or AMD-V/SVM in your BIOS/UEFI first."
+
+  info "Checking which packages are needed..."
+  # shellcheck disable=SC2086 # expanded inside the container
+  CHANGES=$(in_box "$BOX_FORMAT"$'\n''sudo apt-get -q update >/dev/null
+    sim=$(apt-get -s install $1)
+    printf "%s\n" "$sim" | format_changes' "$COWORK_PACKAGES") \
+    || die "Could not check which packages would be installed."
+  CHANGES_KNOWN=1
 
   # Fedora usually grants access to both devices already
   local need_kvm=0 need_vsock=0
   [[ -r /dev/kvm && -w /dev/kvm ]] || need_kvm=1
   [[ -w /dev/vhost-vsock ]] || need_vsock=1
 
+  if [[ -z $CHANGES && $need_kvm -eq 0 && $need_vsock -eq 0 ]]; then
+    info "Cowork is already set up. Nothing to do."
+    return 0
+  fi
+
   echo "Cowork runs tasks in a local virtual machine (QEMU/KVM). This will:"
-  echo "  - install QEMU, OVMF and virtiofsd inside the container"
+  if [[ -n $CHANGES ]]; then
+    echo "  - install QEMU, OVMF and virtiofsd inside the container ($(grep -c . <<< "$CHANGES") packages)"
+  fi
   [[ $need_kvm -eq 1 ]] && echo "  - add your user to the 'kvm' group on the HOST (copies the group to /etc/group if needed)"
   [[ $need_vsock -eq 1 ]] && echo "  - load the vhost_vsock kernel module on the HOST, now and at boot ($VSOCK_FILE)"
   if [[ $need_kvm -eq 0 && $need_vsock -eq 0 ]]; then
     echo "Your host already allows access to KVM, so nothing changes there."
   fi
   echo "Cowork inside a Toolbox container is not guaranteed to work."
-  confirm "Continue?" || { echo "Aborted."; exit 0; }
+  confirm_cowork "Set up Cowork?" || { echo "Nothing was changed."; return 0; }
 
   step "Installing QEMU in the container"
-  start_log cowork
-  in_box_logged 'sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q install qemu-system-x86 ovmf virtiofsd'
+  start_log "cowork --install"
+  info "This can take a few minutes..."
+  in_box_logged 'sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q install $1' "$COWORK_PACKAGES"
 
   if [[ $need_kvm -eq 1 || $need_vsock -eq 1 ]]; then
     step "Configuring the host (needs sudo)"
@@ -792,7 +907,8 @@ cmd_status() {
   local kvm vsock
   kvm=$(in_box '[ -r /dev/kvm ] && [ -w /dev/kvm ] && echo ok || echo "no access"' | tr -d '\r')
   vsock=$(in_box '[ -w /dev/vhost-vsock ] && echo ok || echo "no access"' | tr -d '\r')
-  printf 'Cowork (KVM):  /dev/kvm %s, /dev/vhost-vsock %s\n' "$kvm" "$vsock"
+  printf 'Cowork:        %s (/dev/kvm %s, /dev/vhost-vsock %s)\n' \
+    "$(cowork_installed && echo "QEMU installed" || echo "not set up")" "$kvm" "$vsock"
 }
 
 cmd_help() {
@@ -811,7 +927,9 @@ Commands:
   rollback [VERSION] Go back to the previous (or given) app version and stay there
     --list           ...show the available versions
     --undo           ...allow updates of the app again
-  cowork             Optional: set up Cowork (asks first)
+  cowork             Show whether Cowork is set up (optional feature)
+    --install        ...set it up (asks first)
+    --remove         ...remove it again (asks first)
   status             Show what is installed
   version            Print the script version
   help               Show this help
@@ -847,7 +965,7 @@ main() {
     self-update) cmd_self_update ;;
     uninstall) cmd_uninstall "${args[@]+"${args[@]}"}" ;;
     rollback)  cmd_rollback "${args[@]+"${args[@]}"}" ;;
-    cowork)    cmd_cowork ;;
+    cowork)    cmd_cowork "${args[@]+"${args[@]}"}" ;;
     status)    cmd_status ;;
     version|--version|-v) echo "ai-desktop-box $VERSION" ;;
     help|--help|-h) cmd_help ;;
