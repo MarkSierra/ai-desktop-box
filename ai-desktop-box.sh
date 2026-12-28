@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# ai-desktop-box - Run the official Claude Desktop for Linux (beta) on Fedora
+# ai-desktop-box - Run Claude Desktop for Linux (beta) on Fedora
 # Atomic desktops (Kinoite, Silverblue, ...) inside an Ubuntu Toolbox container.
 #
 # UNOFFICIAL. Not affiliated with or endorsed by Anthropic.

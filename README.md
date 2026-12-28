@@ -1,6 +1,6 @@
 # ai-desktop-box
 
-Run the official **Claude Desktop for Linux (beta)** on **Fedora Atomic desktops** such as Kinoite, inside an Ubuntu [Toolbx](https://containertoolbx.org/) container. You get a normal application menu entry and nothing is installed on your immutable host system.
+Run **Claude Desktop for Linux (beta)** on **Fedora Atomic desktops** such as Kinoite, inside an Ubuntu [Toolbx](https://containertoolbx.org/) container. You get a normal application menu entry and nothing is installed on your immutable host system.
 
 > **Unofficial.** This project is not affiliated with, endorsed by or supported by Anthropic. "Claude" is a trademark of Anthropic.
 > The script does **not** repackage or redistribute the app. It installs the official `claude-desktop` package directly from Anthropic's APT repository and verifies Anthropic's signing key fingerprint.
@@ -140,7 +140,6 @@ The app stores its settings in `~/.config/Claude`, as it would on any Linux syst
 ## Known limitations
 
 - Claude Desktop for Linux is in **beta**. Computer Use and dictation are not available on Linux.
-- The animated Claude Code mascot on the "New session" page doesn't appear on Linux (as of December 2026).
 - Local Claude Code sessions only see the tools installed **inside the container**. Install more with `toolbox enter ai-desktop-box` and `sudo apt install …`.
 - Files you open by double-click (`.mcpb`, `.skill`) must be in your home folder, because that's what the container can see.
 
