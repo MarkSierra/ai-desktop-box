@@ -1,8 +1,11 @@
 name: Release
 
-# Pushing a tag such as v1.1.0 publishes a release. "self-update" and "update"
-# only ever offer the script attached to the latest release.
+# Publishes the version in ai-desktop-box.sh as a release. Start it by hand
+# (Actions > Release > Run workflow) or by pushing a tag such as v1.1.1.
+# "self-update" and "update" only ever offer the script attached to the latest
+# release.
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
 
@@ -14,16 +17,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check the script and that the tag matches its version
+      - name: Check the script and prepare the release notes
         run: |
           bash -n ai-desktop-box.sh
           shellcheck ai-desktop-box.sh
           version=$(bash ai-desktop-box.sh version | awk '{print $2}')
-          test "v$version" = "$GITHUB_REF_NAME"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "v$version" = "$GITHUB_REF_NAME"
+          else
+            # Releases come from main only
+            test "$GITHUB_REF_NAME" = main
+          fi
           # Release notes: this version's section of the changelog
           awk -v v="## [$version]" 'index($0, v) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
           grep -q . notes.md
+          echo "TAG=v$version" >> "$GITHUB_ENV"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" ai-desktop-box.sh --title "$GITHUB_REF_NAME" --notes-file notes.md
+        # Fails if this version was already released
+        run: gh release create "$TAG" ai-desktop-box.sh --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
