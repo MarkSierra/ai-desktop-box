@@ -10,7 +10,7 @@ Run **Claude Desktop for Linux (beta)** on **Fedora Atomic desktops** such as Ki
 One command, no `sudo` on your host:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MarkSierra/ai-desktop-box/main/docs/install.sh | bash
+curl -fsSL https://marksierra.github.io/ai-desktop-box/install.sh | bash
 ```
 
 Then start **Claude** from your application menu. Works on Fedora Atomic desktops with `toolbox`, see [Requirements](#requirements). Prefer to read the script before you run it? See [Install step by step](#install-step-by-step).
