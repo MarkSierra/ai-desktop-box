@@ -54,7 +54,7 @@ You can save the downloaded script anywhere (for example in `~/Downloads`). The 
 |---|---|
 | `ai-desktop-box install` | Install (safe to run again, reuses an existing container) |
 | `ai-desktop-box update` | Update the app and container, and apply any changes from a newer script version |
-| `ai-desktop-box self-update` | Check GitHub for a newer ai-desktop-box script (asks first), then run `update` |
+| `ai-desktop-box self-update` | Update only this script from GitHub (asks first) |
 | `ai-desktop-box status` | Show the installed app version and setup status |
 | `ai-desktop-box cowork` | Optional: set up Cowork (asks before changing your host) |
 | `ai-desktop-box uninstall` | Remove the container, menu entry, icons and helpers |
@@ -73,9 +73,11 @@ The app does not update itself on Linux. Run `ai-desktop-box update` from time t
 - `d` shows exactly what changed, then asks again
 - `n` (default) keeps your version and updates only the app and container
 
-The script is never replaced without your consent. With `-y`, `ai-desktop-box update` only prints a notice. `ai-desktop-box self-update` does the same check on demand; there, `-y` does accept the new version.
+The script is never replaced without your consent. With `-y`, `ai-desktop-box update` only prints a notice.
 
-A new version applies anything it adds (for example extra packages) to your existing container. You never need to uninstall first. See the [changelog](CHANGELOG.md).
+To update only the script, run `ai-desktop-box self-update`. It asks the same question, and afterwards asks separately whether to update the app and container too (`d` lists the waiting package updates). With `-y` it replaces the script and leaves the container alone.
+
+The next `ai-desktop-box update` applies anything a new version adds (for example extra packages) to your existing container. You never need to uninstall first. See the [changelog](CHANGELOG.md).
 
 ### Settings
 

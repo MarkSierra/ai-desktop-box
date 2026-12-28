@@ -311,15 +311,43 @@ confirm_script_update() {
   done
 }
 
-# Installs exactly the file that was shown to the user, then applies it
-apply_script_update() {
+# Installs exactly the file that was shown to the user. Doesn't touch the container.
+replace_script() {
   local latest
   latest=$(script_version_of "$1")
   mkdir -p "$(dirname "$BIN_FILE")"
   install -m 0755 "$1" "$BIN_FILE"
   rm -f "$1"
-  step "ai-desktop-box script updated to $latest. Applying it now..."
-  exec "$BIN_FILE" update
+  step "ai-desktop-box script updated to $latest"
+}
+
+# Lists the package updates waiting in the container, without installing them
+show_container_updates() {
+  local list
+  info "Checking for package updates in '$CONTAINER'..."
+  if ! list=$(in_box 'sudo apt-get -q update >/dev/null
+      LC_ALL=C apt list --upgradable 2>/dev/null | sed "/^Listing/d"'); then
+    warn "Could not check for package updates."
+  elif [[ -z $list ]]; then
+    info "No package updates waiting."
+  else
+    printf '%s\n' "$list"
+  fi
+  info "A new script version can also add packages or settings, see the changelog:"
+  info "https://github.com/$GITHUB_REPO/blob/main/CHANGELOG.md"
+}
+
+# Asked after self-update. Default is no.
+confirm_container_update() {
+  local reply
+  while true; do
+    read -r -p "Update the app and container now? [y]es / [d]etails (list updates) / [N]o: " reply || return 1
+    case "$reply" in
+      [Yy]) return 0 ;;
+      [Dd]) show_container_updates ;;
+      *) return 1 ;;
+    esac
+  done
 }
 
 # Called by update. Never replaces the script without an interactive yes, and
@@ -335,7 +363,8 @@ offer_script_update() {
       if [[ $ASSUME_YES -eq 1 || ! -t 0 ]]; then
         info "Get it with: ai-desktop-box self-update"
       elif confirm_script_update "$tmp"; then
-        apply_script_update "$tmp"
+        replace_script "$tmp"
+        exec "$BIN_FILE" update
       else
         info "Keeping ai-desktop-box $VERSION. Get the new version later with: ai-desktop-box self-update"
       fi
@@ -369,7 +398,13 @@ cmd_self_update() {
     echo "Aborted."
     return 0
   fi
-  apply_script_update "$tmp"
+  replace_script "$tmp"
+
+  # The container is a separate decision. -y only covers the script.
+  if [[ $ASSUME_YES -eq 0 && -t 0 ]] && container_exists && confirm_container_update; then
+    exec "$BIN_FILE" update
+  fi
+  info "The app and container were not changed. Update them with: ai-desktop-box update"
 }
 
 cmd_uninstall() {
@@ -457,7 +492,7 @@ Usage: $(basename "$0") <command> [options]
 Commands:
   install            Create the container, install Claude Desktop, add a menu entry
   update             Update the app and container
-  self-update        Check GitHub for a newer ai-desktop-box script (asks first)
+  self-update        Update only this script from GitHub (asks first)
   uninstall          Remove the container, menu entry and helpers
     --purge          ...and also delete your settings in ~/.config/Claude
   cowork             Optional: set up Cowork (changes the host, asks first)
