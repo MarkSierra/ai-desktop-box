@@ -126,7 +126,7 @@ It should work on any Linux system with `toolbox`. This is what has been tested 
 | System | Status |
 |---|---|
 | Fedora Kinoite (KDE Plasma) | Tested |
-| KDE Linux | Installs and starts, tested in a virtual machine |
+| KDE Linux | Tested in a virtual machine |
 | GNOME OS | Installs and starts, tested in a virtual machine |
 | Fedora Silverblue (GNOME) | Untested. The tray icon needs an extension |
 | Fedora COSMIC, Sway and Budgie Atomic | Untested |
