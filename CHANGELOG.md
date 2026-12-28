@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 This project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-28
+
+### Added
+
+- `rollback`: goes back to the previous or a given app version and holds it there; `--list` and `--undo`
+- `uninstall` also undoes the host changes made by `cowork`
+- Automatic checks and releases on GitHub
+
+### Changed
+
+- `update` checks for changes first, shows how many packages would change, and doesn't ask when everything is up to date
+- `update` and `self-update` only offer published releases, not the development state
+- `cowork` leaves the host alone if it already has access to KVM
+
 ## [1.0.0] - 2026-12-28
 
 ### Added

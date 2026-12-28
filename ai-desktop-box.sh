@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 
 # --------------------------------------------------------------------------
 # Settings (override with environment variables or ~/.config/ai-desktop-box.conf)
@@ -32,10 +32,17 @@ fi
 # Precedence: environment > config file > default
 CONTAINER="${_env_container:-${AI_DESKTOP_BOX_CONTAINER:-ai-desktop-box}}"
 UBUNTU_RELEASE="${_env_release:-${AI_DESKTOP_BOX_RELEASE:-26.04}}"
+# State kept in the config file: the script version last applied to the container,
+# and which host changes "cowork" made (so that uninstall undoes only those)
+APPLIED_VERSION="${AI_DESKTOP_BOX_APPLIED_VERSION:-}"
+COWORK_KVM_GROUP="${AI_DESKTOP_BOX_COWORK_KVM_GROUP:-0}"
+COWORK_VSOCK="${AI_DESKTOP_BOX_COWORK_VSOCK:-0}"
+VSOCK_FILE="/etc/modules-load.d/vhost_vsock.conf"
 
 # Where this script is published (used by self-update and the update check)
 GITHUB_REPO="MarkSierra/ai-desktop-box"
-SCRIPT_URL="https://raw.githubusercontent.com/$GITHUB_REPO/main/ai-desktop-box.sh"
+# Only published releases are offered, never the development state on main
+SCRIPT_URL="https://github.com/$GITHUB_REPO/releases/latest/download/ai-desktop-box.sh"
 
 # Anthropic's APT repository and signing key (see Anthropic's Linux docs)
 KEY_URL="https://downloads.claude.ai/claude-desktop/key.asc"
@@ -73,6 +80,17 @@ confirm() {
   local reply
   read -r -p "$1 [y/N] " reply
   [[ $reply =~ ^[Yy]$ ]]
+}
+
+save_config() {
+  mkdir -p "$(dirname "$CONFIG_FILE")"
+  {
+    printf 'AI_DESKTOP_BOX_CONTAINER=%q\n' "$CONTAINER"
+    printf 'AI_DESKTOP_BOX_RELEASE=%q\n' "$UBUNTU_RELEASE"
+    printf 'AI_DESKTOP_BOX_APPLIED_VERSION=%q\n' "$APPLIED_VERSION"
+    printf 'AI_DESKTOP_BOX_COWORK_KVM_GROUP=%q\n' "$COWORK_KVM_GROUP"
+    printf 'AI_DESKTOP_BOX_COWORK_VSOCK=%q\n' "$COWORK_VSOCK"
+  } > "$CONFIG_FILE"
 }
 
 container_exists() {
@@ -141,7 +159,12 @@ echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive
 echo "    Installing claude-desktop..."
 $APT update
 # Skip recommends: QEMU (Cowork only) and gnome-keyring (conflicts with KWallet)
-$APT install --no-install-recommends claude-desktop
+# After a rollback the app is held at the chosen version, so leave it alone
+if apt-mark showhold | grep -qx claude-desktop; then
+  echo "    claude-desktop is held at its current version (see: rollback --undo)"
+else
+  $APT install --no-install-recommends claude-desktop
+fi
 $APT install $4
 
 echo "    Routing links to the host's default browser..."
@@ -160,8 +183,10 @@ EOS
 read -r -d '' BOX_PREVIEW <<'EOS' || true
 export LC_ALL=C
 sudo apt-get -q update >/dev/null
+app_sim=(apt-get -s --no-install-recommends install claude-desktop)
+if apt-mark showhold | grep -qx claude-desktop; then app_sim=(true); fi
 sim=$(apt-get -s upgrade &&
-      apt-get -s --no-install-recommends install claude-desktop &&
+      "${app_sim[@]}" &&
       apt-get -s install curl gnupg ca-certificates $1 &&
       apt-get -s autoremove)
 printf '%s\n' "$sim" | awk '
@@ -169,6 +194,39 @@ printf '%s\n' "$sim" | awk '
   $1 == "Remv" { printf "  - %s %s (removed)\n", $2, substr($3, 2, length($3) - 2); next }
   $3 ~ /^\[/   { printf "  ~ %s %s -> %s\n", $2, substr($3, 2, length($3) - 2), substr($4, 2); next }
                { printf "  + %s %s (new)\n", $2, substr($3, 2) }'
+EOS
+
+# Prints "installed<TAB>target" for a rollback. The target is $1 if given, else the
+# version used before the last update, else the next older one in the repository.
+read -r -d '' BOX_ROLLBACK_TARGET <<'EOS' || true
+want="${1:-}"
+sudo apt-get -q update >/dev/null
+cur=$(dpkg-query -W -f='${Version}' claude-desktop)
+versions=$(apt-cache madison claude-desktop | awk '{print $3}' | uniq)
+available() { printf '%s\n' "$versions" | grep -Fx -- "$1" >/dev/null; }
+older() { dpkg --compare-versions "$1" lt "$cur"; }
+target=""
+if [ -n "$want" ]; then
+  if available "$want"; then target="$want"; fi
+else
+  prev=$(sudo sh -c 'cat /var/log/dpkg.log.1 /var/log/dpkg.log 2>/dev/null || true' \
+         | awk '$3 == "upgrade" && $4 ~ /^claude-desktop(:|$)/ {v=$5} END {print v}')
+  if [ -n "$prev" ] && older "$prev" && available "$prev"; then
+    target="$prev"
+  else
+    for v in $versions; do
+      if older "$v"; then target="$v"; break; fi
+    done
+  fi
+fi
+printf '%s\t%s\n' "$cur" "$target"
+EOS
+
+# Installs claude-desktop version $1 and holds it there
+read -r -d '' BOX_ROLLBACK <<'EOS' || true
+sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q --no-install-recommends \
+  --allow-downgrades --allow-change-held-packages install "claude-desktop=$1"
+sudo apt-mark hold claude-desktop >/dev/null
 EOS
 
 read -r -d '' BOX_CLEANUP <<'EOS' || true
@@ -233,7 +291,7 @@ remove_desktop_entry() {
 
 install_helpers() {
   step "Installing the ai-desktop-box command"
-  mkdir -p "$(dirname "$BIN_FILE")" "$(dirname "$CONFIG_FILE")"
+  mkdir -p "$(dirname "$BIN_FILE")"
   local self
   self=$(readlink -f "${BASH_SOURCE[0]}")
   if [[ ! -f $self ]]; then
@@ -241,7 +299,8 @@ install_helpers() {
   elif [[ $self != "$(readlink -f "$BIN_FILE" 2>/dev/null || true)" ]]; then
     install -m 0755 "$self" "$BIN_FILE"
   fi
-  printf 'AI_DESKTOP_BOX_CONTAINER=%q\nAI_DESKTOP_BOX_RELEASE=%q\n' "$CONTAINER" "$UBUNTU_RELEASE" > "$CONFIG_FILE"
+  APPLIED_VERSION="$VERSION"
+  save_config
   info "Command:  $BIN_FILE   (run 'ai-desktop-box help')"
 }
 
@@ -281,14 +340,24 @@ cmd_update() {
   preflight
   require_container
   offer_script_update
-  if [[ $ASSUME_YES -eq 0 && -t 0 ]] && ! confirm_container_update; then
-    info "The app and container were not changed."
-    return 0
+  if [[ $ASSUME_YES -eq 0 && -t 0 ]]; then
+    check_container_changes
+    # A new script version can change settings even when no package changes
+    if [[ $CHANGES_KNOWN -eq 1 && -z $CHANGES && $APPLIED_VERSION == "$VERSION" ]]; then
+      info "Everything is up to date."
+      return 0
+    fi
+    if ! confirm_container_update; then
+      info "The app and container were not changed."
+      return 0
+    fi
   fi
   step "Updating '$CONTAINER'"
   in_box "$BOX_PROVISION" "$KEY_URL" "$REPO_URL" "$KEY_FINGERPRINT" "$EXTRA_PACKAGES"
   in_box "$BOX_CLEANUP"
   install_desktop_entry
+  APPLIED_VERSION="$VERSION"
+  save_config
   step "Done. Restart Claude (Quit from the tray icon) to use the new version."
 }
 
@@ -350,22 +419,43 @@ replace_script() {
   step "ai-desktop-box script updated to $latest"
 }
 
-# Shows what an update would change in the container, without changing it
-show_container_changes() {
-  local changes
+# Finds out what an update would change in the container, without changing it.
+# Sets CHANGES (one line per package) and CHANGES_KNOWN.
+CHANGES=""
+CHANGES_KNOWN=0
+check_container_changes() {
   info "Checking for changes in '$CONTAINER'..."
-  if ! changes=$(in_box "$BOX_PREVIEW" "$EXTRA_PACKAGES"); then
-    warn "Could not check for package changes."
-  elif [[ -z $changes ]]; then
-    info "All packages are up to date."
+  if CHANGES=$(in_box "$BOX_PREVIEW" "$EXTRA_PACKAGES"); then
+    CHANGES_KNOWN=1
   else
-    # Long lists open in a pager, short ones are printed directly
-    if [[ -t 1 ]] && command -v less >/dev/null; then
-      printf '%s\n' "$changes" | less -FX || true
-    else
-      printf '%s\n' "$changes"
-    fi
+    warn "Could not check for package changes."
+    return 0
   fi
+  if app_is_held; then
+    info "Claude Desktop is held at its current version. Undo with: ai-desktop-box rollback --undo"
+  fi
+  if [[ -n $CHANGES ]]; then
+    info "$(grep -c . <<< "$CHANGES") package(s) would change."
+  elif [[ $APPLIED_VERSION != "$VERSION" ]]; then
+    info "No package changes, but ai-desktop-box $VERSION has not been applied to this container yet."
+  fi
+}
+
+show_container_changes() {
+  if [[ $CHANGES_KNOWN -eq 0 ]]; then
+    warn "The list of changes is not available."
+  elif [[ -z $CHANGES ]]; then
+    info "No package changes. The update refreshes the setup and the menu entry."
+  elif [[ -t 1 ]] && command -v less >/dev/null; then
+    # Long lists open in a pager, short ones are printed directly
+    less -FX <<< "$CHANGES" || true
+  else
+    printf '%s\n' "$CHANGES"
+  fi
+}
+
+app_is_held() {
+  in_box 'apt-mark showhold | grep -x claude-desktop >/dev/null'
 }
 
 # Asked before the container is updated. Default is no.
@@ -423,7 +513,7 @@ cmd_self_update() {
     rm -f "$tmp"
     return 0
   fi
-  info "Changelog: https://github.com/$GITHUB_REPO/blob/main/CHANGELOG.md"
+  info "Changelog: https://github.com/$GITHUB_REPO/releases/latest"
   if ! confirm_script_update "$tmp"; then
     rm -f "$tmp"
     echo "Aborted."
@@ -439,6 +529,82 @@ cmd_self_update() {
   info "The app and container were not changed. Update them with: ai-desktop-box update"
 }
 
+cmd_rollback() {
+  preflight
+  require_container
+  local want="" undo=0 list=0 a
+  for a in "$@"; do
+    case "$a" in
+      --undo) undo=1 ;;
+      --list) list=1 ;;
+      -*) die "Unknown option for rollback: $a" ;;
+      *) want="$a" ;;
+    esac
+  done
+  [[ -z $want || $want =~ ^[0-9][0-9A-Za-z.+~:-]*$ ]] || die "Invalid version: $want"
+
+  if [[ $list -eq 1 ]]; then
+    info "Newest versions in Anthropic's repository:"
+    in_box 'sudo apt-get -q update >/dev/null
+            apt-cache madison claude-desktop | awk "{print \$3}" | uniq | sed -n "1,15s/^/      /p"'
+    return 0
+  fi
+
+  if [[ $undo -eq 1 ]]; then
+    if ! app_is_held; then
+      info "Claude Desktop is not held at a version. Nothing to undo."
+      return 0
+    fi
+    in_box 'sudo apt-mark unhold claude-desktop >/dev/null'
+    step "Claude Desktop gets updates again"
+    info "Install the newest version with: ai-desktop-box update"
+    return 0
+  fi
+
+  local result current target
+  info "Looking for the version to go back to..."
+  result=$(in_box "$BOX_ROLLBACK_TARGET" "$want") || die "Could not read the available versions."
+  current="${result%%$'\t'*}"
+  target="${result##*$'\t'}"
+  if [[ -z $target ]]; then
+    [[ -n $want ]] && die "Version $want is not in the repository. See: ai-desktop-box rollback --list"
+    die "There is no version older than $current in the repository."
+  fi
+
+  if [[ $target == "$current" ]]; then
+    info "Claude Desktop $current is already installed. This only holds it at that version."
+  else
+    info "Installed: $current"
+    info "Target:    $target"
+  fi
+  info "Updates of Claude Desktop stay off until you run: ai-desktop-box rollback --undo"
+  confirm "Continue?" || { echo "Aborted."; return 0; }
+
+  step "Installing Claude Desktop $target"
+  in_box "$BOX_ROLLBACK" "$target"
+  install_desktop_entry
+  step "Done. Restart Claude (Quit from the tray icon) to use version $target."
+}
+
+# Undoes the host changes recorded by "cowork". Failing here doesn't stop uninstall.
+undo_cowork() {
+  step "Undoing the Cowork changes on the host (needs sudo)"
+  if [[ $COWORK_VSOCK -eq 1 ]]; then
+    if sudo rm -f "$VSOCK_FILE"; then
+      info "Removed $VSOCK_FILE"
+    else
+      warn "Could not remove $VSOCK_FILE. Remove it with: sudo rm $VSOCK_FILE"
+    fi
+  fi
+  if [[ $COWORK_KVM_GROUP -eq 1 ]]; then
+    if sudo gpasswd -d "$USER" kvm >/dev/null; then
+      info "Removed $USER from the kvm group (takes effect after the next login)"
+    else
+      warn "Could not leave the kvm group. Try: sudo gpasswd -d $USER kvm"
+    fi
+  fi
+}
+
 cmd_uninstall() {
   preflight
   local purge=0
@@ -447,6 +613,9 @@ cmd_uninstall() {
   echo "This removes the container '$CONTAINER', the menu entry, the icons"
   echo "and the ai-desktop-box command."
   [[ $purge -eq 1 ]] && echo "--purge: also deletes your Claude settings in ~/.config/Claude."
+  if [[ $COWORK_KVM_GROUP -eq 1 || $COWORK_VSOCK -eq 1 ]]; then
+    echo "It also undoes the changes 'cowork' made on the host (needs sudo)."
+  fi
   confirm "Continue?" || { echo "Aborted."; exit 0; }
 
   step "Uninstalling"
@@ -454,6 +623,9 @@ cmd_uninstall() {
   if container_exists; then
     toolbox rm -f "$CONTAINER" >/dev/null
     info "Removed container $CONTAINER"
+  fi
+  if [[ $COWORK_KVM_GROUP -eq 1 || $COWORK_VSOCK -eq 1 ]]; then
+    undo_cowork
   fi
   rm -f "$CONFIG_FILE"
   [[ $purge -eq 1 ]] && rm -rf "$HOME/.config/Claude" && info "Removed ~/.config/Claude"
@@ -467,32 +639,53 @@ cmd_cowork() {
   require_container
   [[ $(uname -m) == x86_64 ]] || die "The Cowork setup in this script is only written for x86_64."
 
-  cat <<EOF
-Cowork runs tasks in a local virtual machine (QEMU/KVM). This will:
-  - install QEMU, OVMF and virtiofsd inside the container
-  - add your user to the 'kvm' group on the HOST (copies the group to /etc/group if needed)
-  - load the vhost_vsock kernel module on the HOST, now and at boot
-                                 (/etc/modules-load.d/vhost_vsock.conf)
-Cowork inside a Toolbox container is not guaranteed to work.
-EOF
-  confirm "Make these changes?" || { echo "Aborted."; exit 0; }
-
   [[ -e /dev/kvm ]] || die "/dev/kvm is missing. Enable Intel VT-x or AMD-V/SVM in your BIOS/UEFI first."
+
+  # Fedora usually grants access to both devices already
+  local need_kvm=0 need_vsock=0
+  [[ -r /dev/kvm && -w /dev/kvm ]] || need_kvm=1
+  [[ -w /dev/vhost-vsock ]] || need_vsock=1
+
+  echo "Cowork runs tasks in a local virtual machine (QEMU/KVM). This will:"
+  echo "  - install QEMU, OVMF and virtiofsd inside the container"
+  [[ $need_kvm -eq 1 ]] && echo "  - add your user to the 'kvm' group on the HOST (copies the group to /etc/group if needed)"
+  [[ $need_vsock -eq 1 ]] && echo "  - load the vhost_vsock kernel module on the HOST, now and at boot ($VSOCK_FILE)"
+  if [[ $need_kvm -eq 0 && $need_vsock -eq 0 ]]; then
+    echo "Your host already allows access to KVM, so nothing changes there."
+  fi
+  echo "Cowork inside a Toolbox container is not guaranteed to work."
+  confirm "Continue?" || { echo "Aborted."; exit 0; }
 
   step "Installing QEMU in the container"
   in_box 'sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q install qemu-system-x86 ovmf virtiofsd'
 
-  step "Configuring the host (needs sudo)"
-  if ! grep -q '^kvm:' /etc/group; then
-    grep -E '^kvm:' /usr/lib/group | sudo tee -a /etc/group >/dev/null \
-      || die "Could not find the kvm group."
+  if [[ $need_kvm -eq 1 || $need_vsock -eq 1 ]]; then
+    step "Configuring the host (needs sudo)"
   fi
-  sudo usermod -aG kvm "$USER"
-  echo vhost_vsock | sudo tee /etc/modules-load.d/vhost_vsock.conf >/dev/null
-  sudo modprobe vhost_vsock
+  if [[ $need_kvm -eq 1 ]]; then
+    if ! grep -q '^kvm:' /etc/group; then
+      grep -E '^kvm:' /usr/lib/group | sudo tee -a /etc/group >/dev/null \
+        || die "Could not find the kvm group."
+    fi
+    # Record only what this script changes, so uninstall doesn't undo anything else
+    if ! id -nG "$USER" | grep -w kvm >/dev/null; then
+      sudo usermod -aG kvm "$USER"
+      COWORK_KVM_GROUP=1
+      save_config
+    fi
+  fi
+  if [[ $need_vsock -eq 1 ]]; then
+    if [[ ! -e $VSOCK_FILE ]]; then
+      echo vhost_vsock | sudo tee "$VSOCK_FILE" >/dev/null
+      COWORK_VSOCK=1
+      save_config
+    fi
+    sudo modprobe vhost_vsock
+  fi
 
   step "Done"
-  info "Log out and back in, then check with: ai-desktop-box status"
+  [[ $need_kvm -eq 1 ]] && info "Log out and back in, so that the new group applies."
+  info "Check with 'ai-desktop-box status', then restart Claude and open Cowork."
 }
 
 cmd_status() {
@@ -505,6 +698,7 @@ cmd_status() {
   fi
   local ver
   ver=$(in_box "dpkg-query -W -f='\${Version}' claude-desktop 2>/dev/null || echo 'not installed'" | tr -d '\r')
+  app_is_held && ver+=" (held, undo with: rollback --undo)"
   printf 'Claude app:    %s\n' "$ver"
   printf 'Menu entry:    %s\n' "$([[ -f $DESKTOP_FILE ]] && echo "$DESKTOP_FILE" || echo missing)"
   printf 'xdg-open:      %s\n' "$(in_box 'command -v xdg-open || echo missing' | tr -d '\r')"
@@ -527,7 +721,10 @@ Commands:
   self-update        Update only this script from GitHub (asks first)
   uninstall          Remove the container, menu entry and helpers
     --purge          ...and also delete your settings in ~/.config/Claude
-  cowork             Optional: set up Cowork (changes the host, asks first)
+  rollback [VERSION] Go back to the previous (or given) app version and stay there
+    --list           ...show the available versions
+    --undo           ...allow updates of the app again
+  cowork             Optional: set up Cowork (asks first)
   status             Show what is installed
   version            Print the script version
   help               Show this help
@@ -560,6 +757,7 @@ main() {
     update)    cmd_update ;;
     self-update) cmd_self_update ;;
     uninstall) cmd_uninstall "${args[@]+"${args[@]}"}" ;;
+    rollback)  cmd_rollback "${args[@]+"${args[@]}"}" ;;
     cowork)    cmd_cowork ;;
     status)    cmd_status ;;
     version|--version|-v) echo "ai-desktop-box $VERSION" ;;

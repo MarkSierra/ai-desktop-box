@@ -1,0 +1,24 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax
+        run: bash -n ai-desktop-box.sh
+      - name: ShellCheck
+        run: shellcheck ai-desktop-box.sh
+      - name: Script runs and its version is in the changelog
+        run: |
+          bash ai-desktop-box.sh help
+          version=$(bash ai-desktop-box.sh version | awk '{print $2}')
+          grep -F "## [$version]" CHANGELOG.md

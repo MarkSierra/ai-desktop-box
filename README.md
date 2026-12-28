@@ -21,7 +21,7 @@ Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debi
 
 ## Requirements
 
-- A Fedora Atomic desktop with `toolbox` (the same steps were tested by hand on **Fedora Kinoite**; the script itself has not been tested on a real system yet)
+- A Fedora Atomic desktop with `toolbox` (tested on **Fedora Kinoite**; Silverblue and others are untested)
 - x86_64 or arm64
 - A paid Claude plan to use Claude Code and Cowork (chat works on any plan)
 
@@ -30,7 +30,7 @@ Anthropic ships Claude Desktop for Linux as a `.deb` package for Ubuntu and Debi
 Download the script, read it, then run it:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/MarkSierra/ai-desktop-box/main/ai-desktop-box.sh
+curl -fsSLO https://github.com/MarkSierra/ai-desktop-box/releases/latest/download/ai-desktop-box.sh
 less ai-desktop-box.sh
 bash ai-desktop-box.sh install
 ```
@@ -55,23 +55,40 @@ You can save the downloaded script anywhere (for example in `~/Downloads`). The 
 | `ai-desktop-box install` | Install (safe to run again, reuses an existing container) |
 | `ai-desktop-box update` | Update the app and container (asks first), and apply any changes from a newer script version |
 | `ai-desktop-box self-update` | Update only this script from GitHub (asks first) |
+| `ai-desktop-box rollback` | Go back to the previous app version and stay there (see below) |
 | `ai-desktop-box status` | Show the installed app version and setup status |
-| `ai-desktop-box cowork` | Optional: set up Cowork (asks before changing your host) |
-| `ai-desktop-box uninstall` | Remove the container, menu entry, icons and helpers |
+| `ai-desktop-box cowork` | Optional: set up Cowork (asks first) |
+| `ai-desktop-box uninstall` | Remove the container, menu entry, icons and helpers, and undo host changes made by `cowork` |
 | `ai-desktop-box uninstall --purge` | …and also delete your Claude settings in `~/.config/Claude` |
 | `ai-desktop-box version` | Print the script version |
 
 Add `-y` to skip confirmation prompts.
 
-The app does not update itself on Linux. Run `ai-desktop-box update` from time to time. It asks before changing anything:
+The app does not update itself on Linux. Run `ai-desktop-box update` from time to time. It first checks what would change. If everything is up to date, it says so and stops. Otherwise it asks:
 
 - `y` updates the app and container
 - `d` lists every package that would change, with old and new version, then asks again
 - `n` (default) changes nothing
 
+### Going back to an older app version
+
+Claude Desktop for Linux is in beta. If an update breaks something:
+
+```bash
+ai-desktop-box rollback
+```
+
+This installs the version you had before the last update (or the next older one in Anthropic's repository) and holds it there, so `update` won't replace it. Everything else in the container still gets updates.
+
+- `ai-desktop-box rollback --list` shows the available versions
+- `ai-desktop-box rollback VERSION` installs a specific one
+- `ai-desktop-box rollback --undo` allows updates of the app again
+
+Your settings in `~/.config/Claude` are not rolled back. An older app version might not understand settings written by a newer one.
+
 ### Updating ai-desktop-box itself
 
-`ai-desktop-box update` also checks GitHub for a newer version of this script. If there is one, you decide:
+`ai-desktop-box update` also checks GitHub for a newer release of this script. If there is one, you decide:
 
 - `y` replaces the script, then continues the update with the new version
 - `d` shows exactly what changed, then asks again
@@ -101,14 +118,12 @@ Not tested yet, but nothing in the script depends on KDE. Two things differ on G
 
 ## Cowork (optional)
 
-Cowork runs tasks in a local virtual machine and needs KVM. `ai-desktop-box cowork` installs QEMU in the container and makes two changes on the **host**, after asking you:
+Cowork runs tasks in a local virtual machine and needs KVM. `ai-desktop-box cowork` installs QEMU in the container. Fedora usually grants access to KVM already, and then nothing changes on the host. Only if access is missing, it also makes these changes on the **host**, after asking you:
 
-- adds your user to the `kvm` group (copies the group from `/usr/lib/group` to `/etc/group` if needed)
+- adds your user to the `kvm` group (copies the group from `/usr/lib/group` to `/etc/group` if needed); log out and back in afterwards
 - loads the `vhost_vsock` kernel module now and at boot (`/etc/modules-load.d/vhost_vsock.conf`)
 
-Log out and back in afterwards, then check with `ai-desktop-box status`. Cowork inside a Toolbx container is **untested** and may not work.
-
-To undo it, remove yourself from the `kvm` group and delete `/etc/modules-load.d/vhost_vsock.conf`.
+`ai-desktop-box uninstall` undoes the changes that this command made. Check the setup with `ai-desktop-box status`. Cowork inside a Toolbx container is **untested** and may not work.
 
 ## What it changes on your system
 
