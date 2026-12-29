@@ -128,7 +128,7 @@ It should work on any Linux system with `toolbox`. This is what has been tested 
 | Fedora Kinoite (KDE Plasma) | Tested |
 | KDE Linux | Tested in a virtual machine |
 | GNOME OS | Tested in a virtual machine. The tray icon needs an extension |
-| Fedora Silverblue (GNOME) | Untested. The tray icon needs an extension |
+| Fedora Silverblue (GNOME) | Tested in a virtual machine. The tray icon needs an extension |
 | Fedora COSMIC, Sway and Budgie Atomic | Untested |
 | Other systems with `toolbox` | Untested |
 
