@@ -129,7 +129,6 @@ It should work on any Linux system with `toolbox`. This is what has been tested 
 | KDE Linux | Tested in a virtual machine |
 | Fedora Silverblue (GNOME) | Tested in a virtual machine. The tray icon needs an extension |
 | GNOME OS | Tested in a virtual machine. The tray icon needs an extension |
-| Fedora COSMIC, Sway and Budgie Atomic | Untested |
 | Other systems with `toolbox` | Untested |
 
 If you use an untested one, please open an issue with the output of `ai-desktop-box status` and tell us whether it works.
