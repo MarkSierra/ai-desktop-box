@@ -1,0 +1,22 @@
+name: Something doesn't work
+description: Report a problem with the installation, update or start of the app
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project only covers the `ai-desktop-box` script. Problems with Claude itself or your account belong to [Anthropic's support](https://support.claude.com).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Run `ai-desktop-box report` and paste the output. Please read it first and remove anything you don't want to share. This issue is public.
+      render: text
+    validations:
+      required: true

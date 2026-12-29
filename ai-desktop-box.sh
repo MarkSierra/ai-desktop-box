@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-VERSION="1.1.5"
+VERSION="1.2.0"
 
 # --------------------------------------------------------------------------
 # Settings (override with environment variables or ~/.config/ai-desktop-box.conf)
@@ -66,6 +66,7 @@ BIN_FILE="$HOME/.local/bin/ai-desktop-box"
 
 # Full output of the last install, update, rollback or cowork
 LOG_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/ai-desktop-box/last.log"
+REPORT_FILE="$(dirname "$LOG_FILE")/report.txt"
 
 ASSUME_YES=0
 # Exported, so that it survives the restart after a script update
@@ -713,6 +714,76 @@ undo_cowork() {
   fi
 }
 
+# Prints the apt install commands that somebody ran by hand in the container
+read -r -d '' BOX_OWN_INSTALLS <<'EOS' || true
+zcat -f /var/log/apt/history.log* 2>/dev/null | sed -n 's/^Commandline: //p' \
+  | grep -E '(^| )install( |$)' | grep -v '^apt-get -y -q ' | sort -u || true
+EOS
+
+# Asked before the container is replaced. $1: own apt commands. Default is no.
+confirm_reinstall() {
+  [[ $ASSUME_YES -eq 1 ]] && return 0
+  local reply
+  while true; do
+    read -r -p "Rebuild the container? [y]es / [d]etails (what you installed) / [N]o: " reply || return 1
+    case "$reply" in
+      [Yy]) return 0 ;;
+      [Dd])
+        if [[ -n $1 ]]; then
+          info "apt install commands found in the old container:"
+          printf '%s\n' "$1" | sed 's/^/      /'
+        else
+          info "No packages of your own found in the old container."
+        fi
+        ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
+cmd_reinstall() {
+  preflight
+  local release="" a
+  for a in "$@"; do
+    case "$a" in
+      -*) die "Unknown option for reinstall: $a" ;;
+      *) release="$a" ;;
+    esac
+  done
+  [[ -z $release || $release =~ ^[0-9]{2}\.[0-9]{2}$ ]] || die "Invalid Ubuntu release: $release (example: 26.04)"
+  require_container
+  if [[ -n $release ]]; then UBUNTU_RELEASE="$release"; fi
+
+  # The old container may be broken, so none of these checks may stop the script
+  local current own had_qemu=0
+  current=$(in_box '. /etc/os-release; echo "$PRETTY_NAME"' 2>/dev/null | tr -d '\r') || current="unknown system"
+  own=$(in_box "$BOX_OWN_INSTALLS" 2>/dev/null) || own=""
+  if cowork_installed 2>/dev/null; then had_qemu=1; fi
+
+  echo "This replaces the container '$CONTAINER' ($current) with a new one (Ubuntu $UBUNTU_RELEASE)"
+  echo "and installs the newest Claude Desktop in it. Quit Claude first."
+  echo "Your settings, sign-in and files stay. Packages you installed in the container are lost."
+  confirm_reinstall "$own" || { echo "Nothing was changed."; return 0; }
+
+  # Make sure that a new container works before the old one is removed
+  step "Checking that a new container can be created"
+  local check="$CONTAINER-check"
+  toolbox rm -f "$check" >/dev/null 2>&1 || true
+  if ! toolbox -y create --distro ubuntu --release "$UBUNTU_RELEASE" "$check"; then
+    toolbox rm -f "$check" >/dev/null 2>&1 || true
+    die "Could not create a container with Ubuntu $UBUNTU_RELEASE. The old one was not changed."
+  fi
+  toolbox rm -f "$check" >/dev/null
+
+  step "Removing the old container"
+  toolbox rm -f "$CONTAINER" >/dev/null
+  cmd_install
+  if [[ $had_qemu -eq 1 ]]; then
+    step "Installing QEMU again"
+    in_box_logged 'sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -q install $1' "$COWORK_PACKAGES"
+  fi
+}
+
 cmd_uninstall() {
   preflight
   local purge=0
@@ -735,7 +806,7 @@ cmd_uninstall() {
   if [[ $COWORK_KVM_GROUP -eq 1 || $COWORK_VSOCK -eq 1 ]]; then
     undo_cowork
   fi
-  rm -f "$CONFIG_FILE" "$LOG_FILE"
+  rm -f "$CONFIG_FILE" "$LOG_FILE" "$REPORT_FILE"
   rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/ai-desktop-box"
   rmdir "$(dirname "$LOG_FILE")" 2>/dev/null || true
   [[ $purge -eq 1 ]] && rm -rf "$HOME/.config/Claude" && info "Removed ~/.config/Claude"
@@ -937,6 +1008,52 @@ cmd_status() {
     "$(cowork_installed && echo "QEMU installed" || echo "QEMU not installed, only needed on Team/Enterprise")" "$kvm" "$vsock"
 }
 
+# Removes personal details from standard input
+redact() {
+  local user host
+  user=$(printf '%s' "${USER:-$(id -un)}" | sed 's/[][\.*^$/]/\\&/g')
+  host=$(uname -n | sed 's/[][\.*^$/]/\\&/g')
+  sed -E -e "s|(/var)?$(printf '%s' "$HOME" | sed 's/[][\.*^$|]/\\&/g')|~|g" \
+      -e "s/\\b${user}\\b/<user>/g" -e "s/\\b${host:-localhost}\\b/<host>/g" \
+      -e 's|://[^/@ ]+@|://<redacted>@|g' \
+      -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/<email>/g'
+}
+
+report_text() {
+  # Works without preflight, because reports matter most when something is broken
+  local os
+  # shellcheck source=/dev/null
+  os=$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown} ${IMAGE_VERSION:-${BUILD_ID:-}}")
+  printf 'System:        %s\n' "$os"
+  printf 'Kernel:        %s %s\n' "$(uname -r)" "$(uname -m)"
+  printf 'Virtual:       %s\n' "$(systemd-detect-virt 2>/dev/null || true)"
+  printf 'Session:       %s, %s\n' "${XDG_CURRENT_DESKTOP:-unknown}" "${XDG_SESSION_TYPE:-unknown}"
+  printf 'Tools:         %s, %s\n' "$(toolbox --version 2>/dev/null || echo "no toolbox")" \
+    "$(podman --version 2>/dev/null || echo "no podman")"
+  printf 'Applied:       %s\n' "${APPLIED_VERSION:-never}"
+  echo
+  (cmd_status) 2>&1 || true
+  printf 'Container OS:  %s\n' "$(in_box '. /etc/os-release; echo "$PRETTY_NAME"' 2>/dev/null || echo "not reachable")"
+  echo
+  if [[ -f $LOG_FILE ]]; then
+    echo "Last lines of the log:"
+    tail -n 40 "$LOG_FILE"
+  else
+    echo "No log file."
+  fi
+}
+
+cmd_report() {
+  mkdir -p "$(dirname "$REPORT_FILE")"
+  report_text | redact > "$REPORT_FILE"
+  cat "$REPORT_FILE"
+  echo
+  step "Report saved to $REPORT_FILE"
+  info "Your user name, host name and home folder were replaced. Please read it before you share it."
+  info "It contains nothing from the Claude app itself, such as chats or its logs."
+  info "Report a problem: https://github.com/$GITHUB_REPO/issues/new/choose"
+}
+
 cmd_help() {
   cat <<EOF
 ai-desktop-box $VERSION - Claude Desktop (beta) in an Ubuntu Toolbox container
@@ -948,6 +1065,7 @@ Commands:
   install            Create the container, install Claude Desktop, add a menu entry
   update             Update the app and container (asks first, can show changes)
   self-update        Update only this script from GitHub (asks first)
+  reinstall [UBUNTU] Rebuild the container, optionally with another Ubuntu release
   uninstall          Remove the container, menu entry and helpers
     --purge          ...and also delete your settings in ~/.config/Claude
   rollback [VERSION] Go back to the previous (or given) app version and stay there
@@ -957,6 +1075,7 @@ Commands:
     --install        ...install QEMU, only needed on Team and Enterprise plans
     --remove         ...remove QEMU again
   status             Show what is installed
+  report             Collect details for a bug report, without personal data
   version            Print the script version
   help               Show this help
 
@@ -993,6 +1112,8 @@ main() {
     rollback)  cmd_rollback "${args[@]+"${args[@]}"}" ;;
     cowork)    cmd_cowork "${args[@]+"${args[@]}"}" ;;
     status)    cmd_status ;;
+    report)    cmd_report ;;
+    reinstall) cmd_reinstall "${args[@]+"${args[@]}"}" ;;
     version|--version|-v) echo "ai-desktop-box $VERSION" ;;
     help|--help|-h) cmd_help ;;
     *) cmd_help; echo; die "Unknown command: $cmd" ;;

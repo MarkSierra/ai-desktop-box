@@ -1,0 +1,32 @@
+#!/bin/bash
+# Stand-in for toolbox on GitHub's runners: the few commands that
+# ai-desktop-box.sh uses, on top of Docker. The containers are real.
+set -euo pipefail
+[[ ${1:-} == -y ]] && shift
+cmd="$1"; shift
+case "$cmd" in
+  --version) echo "toolbox test stand-in" ;;
+  create)
+    while [[ $# -gt 1 ]]; do
+      case "$1" in --release) release="$2" ;; esac
+      shift 2
+    done
+    docker run -d --name "$1" --hostname toolbox -v "$HOME:$HOME" \
+      "${TEST_IMAGE:-quay.io/toolbx/ubuntu-toolbox}:$release" sleep infinity >/dev/null
+    # What toolbox sets up in a new container: the user and sudo without password
+    docker exec -i "$1" bash -s "$(id -u)" "$USER" "$HOME" >/dev/null <<'EOS'
+set -e
+command -v sudo >/dev/null || { apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y sudo; }
+old=$(getent passwd "$1" | cut -d: -f1 || true)
+[ -z "$old" ] || userdel "$old"
+useradd --uid "$1" --home-dir "$3" --no-create-home --shell /bin/bash "$2"
+echo "$2 ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/test
+EOS
+    ;;
+  run)
+    [[ $1 == -c ]]; name="$2"; shift 2
+    exec docker exec -i -u "$(id -u)" -w "$HOME" -e HOME="$HOME" -e USER="$USER" \
+      -e XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-}" "$name" "$@" ;;
+  rm) [[ $1 == -f ]] && shift; docker rm -f "$1" >/dev/null ;;
+  *) echo "toolbox stand-in: unknown command $cmd" >&2; exit 1 ;;
+esac

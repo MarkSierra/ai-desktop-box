@@ -1,0 +1,7 @@
+#!/bin/bash
+# Stand-in for podman, see toolbox in this folder
+case "$*" in
+  --version) echo "podman test stand-in" ;;
+  "container exists "*) docker container inspect "$3" >/dev/null 2>&1 ;;
+  *) echo "podman stand-in: unknown command $*" >&2; exit 1 ;;
+esac

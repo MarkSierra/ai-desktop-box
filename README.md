@@ -68,6 +68,8 @@ You can save the downloaded script anywhere (for example in `~/Downloads`). The 
 | `ai-desktop-box rollback` | Go back to the previous app version and stay there (see below) |
 | `ai-desktop-box status` | Show the installed app version and setup status |
 | `ai-desktop-box cowork` | Explain Cowork and show whether QEMU is installed for it (see below). `--install` and `--remove` change that |
+| `ai-desktop-box reinstall` | Rebuild the container, for example if it is broken. `reinstall 26.04` also picks the Ubuntu release. Settings and sign-in stay |
+| `ai-desktop-box report` | Collect details for a bug report, without your user name, host name or home folder |
 | `ai-desktop-box uninstall` | Remove the container, menu entry, icons and helpers, and undo host changes made by `cowork` |
 | `ai-desktop-box uninstall --purge` | …and also delete your Claude settings in `~/.config/Claude` |
 | `ai-desktop-box version` | Print the script version |
@@ -131,7 +133,9 @@ It should work on any Linux system with `toolbox`. This is what has been tested 
 | GNOME OS | Tested in a virtual machine. The tray icon needs an extension |
 | Other systems with `toolbox` | Untested |
 
-If you use an untested one, please open an issue with the output of `ai-desktop-box status` and tell us whether it works.
+If you use an untested one, please [tell us whether it works](https://github.com/MarkSierra/ai-desktop-box/issues/new?template=tested-system.yml).
+
+Every week, an [automatic test](https://github.com/MarkSierra/ai-desktop-box/actions/workflows/install-test.yml) also installs the app from Anthropic's repository in fresh containers, on x86_64 and arm64.
 
 **Tray icon on GNOME:** GNOME doesn't show tray icons by default. Install the [AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support/) extension to see Claude's icon. Without it, closing the window may leave the app running with no visible way to quit it. The installer prints a reminder but doesn't install the extension for you.
 
@@ -180,7 +184,7 @@ The app's font cache is in `~/.cache/ai-desktop-box`. The app stores its setting
 
 ## Contact
 
-Questions, problems or concerns about this project? Please [open an issue](https://github.com/MarkSierra/ai-desktop-box/issues).
+Questions, problems or concerns about this project? Please [open an issue](https://github.com/MarkSierra/ai-desktop-box/issues). If something doesn't work, add the output of `ai-desktop-box report`.
 
 ## License
 

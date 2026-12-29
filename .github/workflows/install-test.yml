@@ -1,0 +1,56 @@
+name: Install test
+
+# Installs Claude Desktop from Anthropic's repository in a fresh container. The
+# weekly run notices when Anthropic changes the key, repository or package.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["ai-desktop-box.sh", "tests/**", ".github/workflows/install-test.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            image: quay.io/toolbx/ubuntu-toolbox
+          # Plain Ubuntu, because the Toolbx image may not exist for arm64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            image: docker.io/library/ubuntu
+    name: ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, update, reinstall and uninstall
+        env:
+          TEST_IMAGE: ${{ matrix.image }}
+        run: bash tests/install-test.sh
+
+  # Mails about scheduled runs may not reach the owner, but new issues do
+  report:
+    needs: install
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, unless one is open already
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Weekly install test failed
+        run: |
+          open=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq length)
+          if [ "$open" = 0 ]; then
+            gh issue create --title "$TITLE" --body "The installation didn't work in a fresh container. Anthropic may have changed something. Log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi

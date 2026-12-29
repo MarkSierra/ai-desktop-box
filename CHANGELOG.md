@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 This project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-29
+
+### Added
+
+- `report`: collects details for a bug report and removes your user name, host name and home folder
+- `reinstall`: rebuilds the container, optionally with another Ubuntu release. It checks that a new container works before it removes the old one, and lists what you installed yourself
+- Weekly automatic installation test and forms for issues on GitHub
+
 ## [1.1.5] - 2026-12-28
 
 ### Fixed
